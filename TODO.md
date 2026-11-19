@@ -1,0 +1,34 @@
+# Todo
+
+Stand 19.11.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die [Agentenaufträge](docs/agentenauftraege.md). Die Tabelle bündelt sie pro Ergebnis. Prüfprotokolle stehen in der [Machbarkeitsprüfung](docs/machbarkeit.md).
+
+| ID | Arbeitspaket und Ergebnis | Abhängigkeit | Abschlussnachweis |
+|---|---|---|---|
+| W-03 | G-01: Heimnetz-Adresse, DuckDNS, Zertifikat und Google-Autorisierung prototypisch prüfen | Nutzerzugänge und Heimnetz verfügbar | Erfolgreicher Verbindungsaufbau auf Computer/iPhone/iPad, OAuth- und Zertifikatsnachweis; keine öffentliche Erreichbarkeit eingerichtet |
+| W-04 | G-02/G-03: Offline-Speicherung und Zielplattform prüfen | Echtes iPhone/iPad und Pi verfügbar | Reproduzierbares Offline-Protokoll; OS-Version/Architektur und Startnachweis auf Pi |
+| W-05 | Betriebsentscheidungen und konkrete Paketversionen nach den Versuchen ergänzen | W-03/W-04 für den jeweiligen Gerätebefund | Die [technische Ausarbeitung](docs/technik-v1.md) um nachgewiesene Betriebsbedingungen ergänzen. |
+| W-06 | Kernmodell, lokale Konten und versionierte Schnittstellen umsetzen | Technischer Entwurf liegt vor, lokaler Einstieg K06 | A-01 bis A-04 sowie Berechtigungs- und Migrationstests |
+| W-07 | Erfassung, Listen, Board und Kalender umsetzen | W-06 | A-03 bis A-06 sowie Erfassen, Ansichtswechsel und Planen aus A-16. Die fachliche Warnung aus A-08 gehört zu W-08. |
+| W-08 | Aufwand, unabhängige Blockbestätigung, Deadline-Warnungen und Neuplanung umsetzen | W-01, W-07 | A-05 bis A-08 und A-18 einschließlich Sommerzeit und mehrfacher Ausführung; vorläufigen Status von R-22 beachten |
+| W-16 | Einfache Wochenübersicht bestätigter Blöcke umsetzen | W-08, W-15 | A-19: korrekte Summe, Zuordnung zur Woche, keine Doppelzählung und klare Bezeichnung als geplante Dauer bestätigter Blöcke |
+| W-09 | Offline-Warteschlange und Geräteabgleich umsetzen | W-06, W-04 | A-09/A-10; keine verlorenen Entwürfe oder Duplikate |
+| W-10 | Google-Kalender-Anbindung und Kalenderkonflikte umsetzen | W-03, W-08, W-09 | A-11/A-12 mit isoliertem Testkalender |
+| W-20 | Eigene Fristerinnerung in der App umsetzen | W-06 für die Deadline, W-07 für die Anzeige | A-20 mit kontrollierter Uhr auch ohne verbundenen Kalender bestehen |
+| W-19 | Versandweg auf dem Pi mit einer Testmail prüfen | SMTP-Zugang und Testempfänger des Betreibers | G-04 mit Versandzeit und bestätigtem Empfang protokollieren |
+| W-11 | Tageszusammenfassung umsetzen | W-08, W-19 für den echten Versand | A-13 mit lokalem Zeitplan, Wiederholung und Fehlerbehandlung prüfen |
+| W-12 | Festplattenbackup und isolierte Wiederherstellung umsetzen | Sicherungsziel, W-06 | A-14 einschließlich fehlender Festplatte und beschädigter Sicherung |
+| W-13 | Installation, Updates, Rückweg und Messung auf 1-GB-Pi dokumentieren | W-06 bis W-12, W-16 | A-15; tatsächliche Ressourcenmessungen und Wiederanlauf |
+| W-14 | Version 1 vollständig abnehmen | W-13, W-20 | Alle A-xx bestanden; Nachweise, bekannte Grenzen und Versionsstand dokumentiert |
+
+## Späterer Backlog
+
+- Wiederkehrende Aufgaben.
+- Planungsvorschläge; danach automatische Planung.
+- Google Drive als zusätzliches Sicherungsziel.
+- Privater VPN-Zugang.
+- Öffentliche Erreichbarkeit erst nach gesonderter Sicherheitsbewertung.
+- Gemeinsame Projekte und Zuweisungen bei erneut bestätigtem Bedarf.
+
+Der spätere Backlog ist keine zugesagte Implementierungsreihenfolge innerhalb dieser Themen.
+
+Die einfache Wochenübersicht gehört zu Version 1 (W-16/R-23). W-01 und W-15 sind als Dokumentationsarbeit in DONE abgelegt; die Antwort zu W-01 bleibt ausdrücklich vorläufig. Eine Erfassung tatsächlicher Ist-Arbeitszeiten ist weiterhin nicht beauftragt.
