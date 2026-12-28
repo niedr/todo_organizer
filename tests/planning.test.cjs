@@ -32,3 +32,19 @@ test('A-08: date-only deadline uses next midnight on 23/25 hour days',()=>{
     assert.equal(rules.deadlineLimit({value:day})-Date.parse(day+'T00:00'),hours*3600000);
   }
 });
+
+test('A-07/A-18: group once per task, including midnight and DST',()=>{
+  for(const date of ['2026-03-30','2026-10-26']) {
+    const day=Date.parse(date+'T00:00');
+    const tasks=[{id:'p'},{id:'q',completed:true}];
+    const bs=[block(day-3600000,60),block(day-7200000,30),
+      block(day-3600000,61),block(day-7200000,30,{confirmed_at:1}),
+      block(day-7200000,30,{cancelled:true}),block(day-7200000,30,{task_id:'q'})];
+    assert.equal(rules.unresolvedBlocks(bs,tasks,day-1).size,0);
+    for(let i=0;i<2;i++) {
+      const groups=rules.unresolvedBlocks(bs,tasks,day);
+      assert.equal(groups.size,1);
+      assert.deepEqual([...groups.get('p')],bs.slice(0,2));
+    }
+  }
+});

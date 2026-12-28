@@ -4,6 +4,7 @@ const calendarHTML = `<section id="calendar" hidden>
 <h2 id="calendar-heading">Kalender</h2>
 <label id="calendar-picker">Kalendertag <input id="calendar-date" type="date"></label>
 <p id="calendar-zone"></p><ol id="day-blocks"></ol>
+<section id="replan" hidden><h3>Neu einzuplanen</h3><p>Für diese früheren Blöcke fehlt eine Bestätigung.</p><div id="unresolved"></div></section>
 <button id="new-block" type="button">Arbeitsblock planen</button>
 <form id="block-editor" method="post" hidden><fieldset><legend id="block-legend">Arbeitsblock planen</legend>
 <label>Aufgabe <select name="task_id" required></select></label>
@@ -53,6 +54,7 @@ function closeBlockEditor() {
 function clearCalendar() {
   blockWrite=null; blocks=[]; closeBlockEditor();
   blockEditor.querySelector('fieldset').disabled=false; blockEditor.elements.task_id.replaceChildren();
+  el('unresolved').replaceChildren();
   el('day-blocks').replaceChildren(); el('calendar-date').value=''; el('block-status').textContent='';
   el('calendar').hidden=true;
 }
@@ -71,7 +73,43 @@ function openBlockEditor(b) {
   el('block-status').textContent=''; blockEditor.hidden=false;
   fields.start.focus();
 }
+function blockActions(b,closed=false) {
+  const actions=document.createElement('span');
+  function add(label,callback) {
+    const button=document.createElement('button');
+    button.type='button'; button.textContent=label; button.disabled=!!blockWrite;
+    button.onclick=callback; actions.append(button);
+  }
+  const confirmed=b.confirmed_at!=null;
+  add(confirmed?'Bestätigung zurücknehmen':'Block bestätigen',
+    ()=>saveBlock(b,{version:b.version,confirmed:!confirmed}));
+  if(!confirmed && !closed) {
+    add('Verschieben',()=>openBlockEditor(b));
+    add('Absagen',()=>saveBlock(b,{version:b.version,cancel:true}));
+  }
+  return actions;
+}
+function renderUnresolved(format) {
+  const list=el('unresolved');
+  list.replaceChildren();
+  if(viewMode==='today') {
+    for(const [id,group] of unresolvedBlocks(blocks,tasks,Date.now())) {
+      const row=document.createElement('article'), title=document.createElement('strong');
+      title.textContent=tasks.find(t=>t.id===id).title;
+      row.append(title);
+      for(const b of group) {
+        const line=document.createElement('div');
+        line.append(format.format(b.start_at*1000)+' · '+b.duration_minutes+' min ',blockActions(b));
+        row.append(line);
+      }
+      list.append(row);
+    }
+  }
+  el('replan').hidden=!list.childElementCount;
+}
+let renderedDay;
 function renderCalendar(ordered) {
+  renderedDay=localDay(new Date());
   const today=viewMode==='today', calendar=viewMode==='calendar';
   el('calendar').hidden=!today && !calendar;
   if(!today && !calendar) return;
@@ -86,13 +124,14 @@ function renderCalendar(ordered) {
   const list=el('day-blocks'); list.replaceChildren();
   const taskIndex=new Map(ordered.map(({t},i)=>[t.id,i]));
   const format=new Intl.DateTimeFormat('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
+  renderUnresolved(format);
   for(const b of blocks) {
     const from=b.start_at*1000, until=from+b.duration_minutes*60000, index=taskIndex.get(b.task_id);
-    if(b.cancelled || from>=end || until<=start || index===undefined || ordered[index].t.completed) continue;
+    if(b.cancelled || from>=end || until<=start || index===undefined || (ordered[index].t.completed && b.confirmed_at==null)) continue;
     const {t,depth}=ordered[index];
     const li=document.createElement('li'), details=document.createElement('details'), summary=document.createElement('summary');
     li.dataset.blockId=b.id;
-    summary.textContent=format.format(from)+' – '+format.format(until)+' · '+t.title;
+    summary.textContent=(b.confirmed_at!=null?'✓ Bestätigt · ':'')+format.format(from)+' – '+format.format(until)+' · '+t.title;
     details.append(summary);
     const note=document.createElement('p'); note.textContent=t.note; if(t.note) details.append(note);
     const children=document.createElement('ul');
@@ -102,11 +141,7 @@ function renderCalendar(ordered) {
     }
     if(children.childElementCount) details.append(children);
     li.append(details);
-    const move=document.createElement('button'),cancel=document.createElement('button');
-    move.type=cancel.type='button'; move.textContent='Verschieben'; cancel.textContent='Absagen';
-    move.disabled=cancel.disabled=!!blockWrite;
-    move.onclick=()=>openBlockEditor(b); cancel.onclick=()=>saveBlock(b,{version:b.version,cancel:true});
-    li.append(move,cancel); list.append(li);
+    li.append(blockActions(b,t.completed)); list.append(li);
   }
   if(!list.childElementCount) {
     const item=document.createElement('li'); item.textContent='Keine Arbeitsblöcke an diesem Tag.'; list.append(item);
@@ -129,7 +164,7 @@ async function saveBlock(b,body) {
       return;
     }
     if(generation!==epoch) return;
-    if(!body.cancel || editingBlock?.id===b?.id) closeBlockEditor();
+    if(body.start || editingBlock?.id===b?.id) closeBlockEditor();
     status.textContent='Gespeichert.';
     try { await refresh(generation); }
     catch(error) { if(generation===epoch) status.textContent='Gespeichert. Bitte Liste aktualisieren.'; }

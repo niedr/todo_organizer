@@ -41,3 +41,18 @@ function planningGaps(ordered, effort, blocks, now) {
   }
   return gaps;
 }
+
+// Recompute from the current snapshot instead of writing a daily job record.
+function unresolvedBlocks(blocks, tasks, now) {
+  const midnight = new Date(now);
+  midnight.setHours(0,0,0,0);
+  const open = new Set(tasks.filter(t => !t.completed).map(t => t.id));
+  const groups = new Map();
+  for (const b of blocks) {
+    if (!open.has(b.task_id) || b.cancelled || b.confirmed_at != null ||
+        b.start_at * 1000 + b.duration_minutes * 60000 > midnight) continue;
+    if (!groups.has(b.task_id)) groups.set(b.task_id, []);
+    groups.get(b.task_id).push(b);
+  }
+  return groups;
+}

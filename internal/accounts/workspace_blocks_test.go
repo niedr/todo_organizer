@@ -74,4 +74,44 @@ func TestWorkBlockLifecycle(t *testing.T) {
 	if err := json.Unmarshal(call(owner, "GET", route, nil, 200), &list); err != nil || !list[0].Cancelled || list[0].Version != 2 || list[1] != cancelled {
 		t.Fatal(list, err)
 	}
+	// A-18: confirm separately, protect history and undo after task completion.
+	third := parse(call(owner, "POST", route, input, 201))
+	path = route + "/" + third.ID
+	confirm := map[string]any{"version": 1, "confirmed": true}
+	call(other, "PATCH", path, confirm, 404)
+	call(owner, "PATCH", path, map[string]any{"version": 1, "confirmed": true, "cancel": true}, 400)
+	before := call(owner, "GET", "/api/v1/workspace/tasks/t", nil, 200)
+	saved := parse(call(owner, "PATCH", path, confirm, 200))
+	if saved.ConfirmedAt == nil || saved.Version != 2 || string(before) != string(call(owner, "GET", "/api/v1/workspace/tasks/t", nil, 200)) {
+		t.Fatal(saved)
+	}
+	call(owner, "PATCH", path, confirm, 409)
+	call(owner, "PATCH", path, map[string]any{"version": 2, "cancel": true}, 409)
+	call(owner, "PATCH", "/api/v1/workspace/tasks/t", map[string]any{"completed": true}, 204)
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	undone := parse(call(owner, "PATCH", path, map[string]any{"version": 2, "confirmed": false}, 200))
+	if undone.ConfirmedAt != nil || undone.Version != 3 || undone.Cancelled {
+		t.Fatal(undone)
+	}
+	call(owner, "PATCH", route+"/"+first.ID, map[string]any{"version": 3, "confirmed": true}, 409)
+
+}
+
+func TestExistingReservationUpgrade(t *testing.T) {
+	db := populatedV4(t)
+	if _, err := db.Exec(blocksDDL + `; INSERT INTO schema_migrations VALUES(6,1);
+ INSERT INTO work_blocks VALUES('b','a','t',100,120,'UTC',5,0)`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+		var b workBlock
+		if err := b.scan(db.QueryRow("SELECT " + blockFields + " FROM work_blocks")); err != nil || b.ConfirmedAt != nil || b.Version != 5 || b.Minutes != 120 || b.Start != 100 {
+			t.Fatal(b, err)
+		}
+	}
 }

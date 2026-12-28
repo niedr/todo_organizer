@@ -49,6 +49,7 @@ function updateGaps(ordered,effort) {
 }
 function tickPlanning() {
   if(el('workspace').hidden) return;
+  if(renderedDay!==localDay(new Date())) { renderTasks(); return; }
   const ordered=orderedTasks();
   updateGaps(ordered,remainingEffort(ordered));
 }

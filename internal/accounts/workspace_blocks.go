@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -21,32 +22,56 @@ func migrateBlocks(tx *sql.Tx) error {
 		return err
 	}
 	if applied != 0 {
+		var upgraded bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=7)").Scan(&upgraded); err != nil {
+			return err
+		}
+		expected := blocksDDL
+		if upgraded {
+			expected = strings.Replace(blocksDDL, ",\n FOREIGN", ", "+confirmationColumn+",\n FOREIGN", 1)
+		}
 		var ddl string
-		if err := tx.QueryRow(`SELECT sql FROM main.sqlite_master WHERE type='table' AND name='work_blocks'`).Scan(&ddl); err != nil || normalizedWorkspaceDDL(ddl) != normalizedWorkspaceDDL(blocksDDL) {
+		if err := tx.QueryRow(`SELECT sql FROM main.sqlite_master WHERE type='table' AND name='work_blocks'`).Scan(&ddl); err != nil || normalizedWorkspaceDDL(ddl) != normalizedWorkspaceDDL(expected) {
 			return errors.New("unsupported database schema: unexpected work_blocks table")
 		}
-		return nil
+		if upgraded {
+			return nil
+		}
+		return migrateConfirmation(tx)
 	}
 	if _, err := tx.Exec(blocksDDL); err != nil {
 		return err
 	}
-	return exactlyOne(tx.Exec(`INSERT INTO main.schema_migrations(version,applied_at) VALUES(6,?)`, time.Now().Unix()))
+	if err := exactlyOne(tx.Exec(`INSERT INTO main.schema_migrations(version,applied_at) VALUES(6,?)`, time.Now().Unix())); err != nil {
+		return err
+	}
+	return migrateConfirmation(tx)
+}
+
+const confirmationColumn = "confirmed_at INTEGER CHECK(confirmed_at IS NULL OR cancelled=0)"
+
+func migrateConfirmation(tx *sql.Tx) error {
+	if _, err := tx.Exec("ALTER TABLE work_blocks ADD COLUMN " + confirmationColumn); err != nil {
+		return err
+	}
+	return exactlyOne(tx.Exec(`INSERT INTO main.schema_migrations(version,applied_at) VALUES(7,?)`, time.Now().Unix()))
 }
 
 type workBlock struct {
-	ID        string `json:"id"`
-	TaskID    string `json:"task_id"`
-	Start     int64  `json:"start_at"` // Unix seconds
-	Minutes   int32  `json:"duration_minutes"`
-	Zone      string `json:"zone"`
-	Version   int64  `json:"version"`
-	Cancelled bool   `json:"cancelled"`
+	ID          string `json:"id"`
+	TaskID      string `json:"task_id"`
+	Start       int64  `json:"start_at"` // Unix seconds
+	Minutes     int32  `json:"duration_minutes"`
+	Zone        string `json:"zone"`
+	Version     int64  `json:"version"`
+	ConfirmedAt *int64 `json:"confirmed_at"`
+	Cancelled   bool   `json:"cancelled"`
 }
 
-const blockFields = "id,task_id,start_at,duration_minutes,zone,version,cancelled"
+const blockFields = "id,task_id,start_at,duration_minutes,zone,version,cancelled,confirmed_at"
 
 func (b *workBlock) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&b.ID, &b.TaskID, &b.Start, &b.Minutes, &b.Zone, &b.Version, &b.Cancelled)
+	return row.Scan(&b.ID, &b.TaskID, &b.Start, &b.Minutes, &b.Zone, &b.Version, &b.Cancelled, &b.ConfirmedAt)
 }
 
 func blockStart(start taskDeadline) (int64, bool) {
@@ -115,14 +140,21 @@ func (h *Handler) blocks(w http.ResponseWriter, r *http.Request, a account, id s
 		writeJSON(w, 201, b)
 	case id != "" && r.Method == http.MethodPatch:
 		var in struct {
-			Version int64         `json:"version"`
-			Start   *taskDeadline `json:"start"`
-			Cancel  bool          `json:"cancel"`
+			Version   int64         `json:"version"`
+			Start     *taskDeadline `json:"start"`
+			Confirmed *bool         `json:"confirmed"`
+			Cancel    bool          `json:"cancel"`
 		}
 		if !decodeJSON(w, r, &in) {
 			return
 		}
-		if in.Version < 1 || (in.Start != nil) == in.Cancel {
+		actions := 0
+		for _, active := range []bool{in.Start != nil, in.Cancel, in.Confirmed != nil} {
+			if active {
+				actions++
+			}
+		}
+		if in.Version < 1 || actions != 1 {
 			writeError(w, 400, "expected version and one block action")
 			return
 		}
@@ -136,10 +168,21 @@ func (h *Handler) blocks(w http.ResponseWriter, r *http.Request, a account, id s
 			start, zone = value, in.Start.Zone
 		}
 		var b workBlock
-		err := b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET start_at=COALESCE(?,start_at),zone=COALESCE(?,zone),cancelled=?,version=version+1
-			WHERE id=? AND account_id=? AND version=? AND cancelled=0
+		var err error
+		if in.Confirmed != nil {
+			var stamp any
+			if *in.Confirmed {
+				stamp = time.Now().Unix()
+			}
+			err = b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET confirmed_at=?,version=version+1
+                WHERE id=? AND account_id=? AND version=? AND cancelled=0 AND (confirmed_at IS NULL)=?
+                RETURNING `+blockFields, stamp, id, a.ID, in.Version, *in.Confirmed))
+		} else {
+			err = b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET start_at=COALESCE(?,start_at),zone=COALESCE(?,zone),cancelled=?,version=version+1
+			WHERE id=? AND account_id=? AND version=? AND cancelled=0 AND confirmed_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM task_states s WHERE s.task_id=work_blocks.task_id AND s.account_id=work_blocks.account_id AND s.completed=1)
 			RETURNING `+blockFields, start, zone, in.Cancel, id, a.ID, in.Version))
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			var exists bool
 			if err := h.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM work_blocks WHERE id=? AND account_id=?)`, id, a.ID).Scan(&exists); err != nil {

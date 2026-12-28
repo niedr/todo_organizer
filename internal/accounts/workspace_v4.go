@@ -98,7 +98,7 @@ func (h *Handler) patchTask(w http.ResponseWriter, r *http.Request, a account, i
 		}
 	}
 	if completed {
-		if _, err := tx.ExecContext(r.Context(), `UPDATE work_blocks SET cancelled=1,version=version+1 WHERE account_id=? AND task_id=? AND cancelled=0 AND start_at>=?`, a.ID, id, time.Now().Unix()); err != nil {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE work_blocks SET cancelled=1,version=version+1 WHERE account_id=? AND task_id=? AND cancelled=0 AND confirmed_at IS NULL AND start_at>=?`, a.ID, id, time.Now().Unix()); err != nil {
 			writeError(w, 500, "internal error")
 			return
 		}
