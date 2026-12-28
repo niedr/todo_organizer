@@ -1,0 +1,5 @@
+# Local SQLite databases and their sidecar/journal files
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal

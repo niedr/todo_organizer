@@ -99,3 +99,17 @@ Mit Q-03 bestätigt der Nutzer den automatischen Google-Fristeintrag und die zus
 Der Nutzer möchte am geplanten Tag direkt anfangen können. Ein vorgemerkter Tag erleichtert die Vorbereitung. Für die Zeitdeckung gilt die reservierte Blockdauer mit konkreter Start- und Endzeit. Heute öffnet direkt den vorbereiteten Ablauf. Bestätigung nach der Arbeit ist freiwillig. Eine erneute Planfreigabe am Morgen entfällt. Verschieben und Absagen sind ausdrückliche Einzelaktionen für Ausnahmen. Verpasste Arbeit bleibt wie vereinbart unter „Heute – neu einzuplanen“ auffindbar.
 
 **Entwurfsannahme zum Absagen.** Die Aktion „Block absagen“ gibt dieses Zeitfenster frei. Aufgabe, Deadline und weitere Blöcke bestehen fort. Eine Absage allein löst am Folgetag keine erneute Vorlage desselben Blocks aus. Die offene Aufgabe bleibt in ihrem Projekt und ein möglicher Zeitmangel wird wieder sichtbar. Diese Regeln lassen sich mit A-05, A-07 und A-08 prüfen.
+
+## ADR-011 — SQLite-Dateipfad und Schema fail-closed behandeln
+
+**Status:** K06 technische Sicherheitsentscheidung; noch keine Geräte- oder Produktivfreigabe. **Grundlage:** R-01, lokale Konten und Betreiber-Ersteinrichtung.
+
+**Kontext:** Die erstmalige Betreiberanlage hängt von einem eindeutigen SQLite-Schema ab. Datenbankpfade können auf vorhandene Dateien, Symlinks oder für andere lokale Konten erreichbare Verzeichnisse zeigen; SQLite öffnet die Datei über den Pfad erneut.
+
+**Entscheidung:** Vor dem Anlegen fehlender Verzeichnisse vorhandene Pfadkomponenten und deren Eigentümer-/Schreibrechte prüfen; gruppen-/fremdbeschreibbare unsichere Eltern, Symlink-Komponenten sowie nicht reguläre, fremde oder hardgelinkte Datenbankdateien ablehnen. Neu angelegte Verzeichnisse erhalten Modus `0700`, die Datenbankdatei wird vor SQLite-Öffnung auf `0600` gesetzt. SQLite erhält `foreign_keys` und `busy_timeout` über die Verbindungs-URI für jede neue Verbindung; der Pool wird auf eine Verbindung beschränkt. Vorhandene Schemas ohne eindeutigen `accounts.operator_slot` werden beim Start abgelehnt statt implizit migriert.
+
+**Alternativen:** Datenbank nach der Migration chmodden; beliebige Pfade akzeptieren; alte Schemaformen mit `CREATE TABLE IF NOT EXISTS` stillschweigend weiterlaufen lassen; alle Schemaänderungen automatisch migrieren.
+
+**Folgen:** `APP_DB_PATH` muss in einer vertrauenswürdigen Linux-Verzeichnisstruktur liegen; Symlink-Pfade und nicht unterstützte Alt-Datenbanken müssen vor dem Start bereinigt oder durch eine gesonderte geprüfte Migration ersetzt werden. Ein Schemafehler verhindert den Serverstart. Die Prüfung schützt nicht gegen einen Angreifer unter derselben Dienst-UID.
+
+**Prüfnachweis:** Go-Tests prüfen den geöffneten SQLite-Dateipfad über `PRAGMA database_list`, Dateimodus, Symlink-/Dateityp-/Ancestor-Ablehnungen, neue Verbindungen und alte Schemas. Im Sandbox-Test wird die Vertrauenswurzel auf ein privates Testverzeichnis begrenzt; die produktive Eigentümerprüfung bis `/` und der echte Pi-Betrieb bleiben separat zu prüfen.
