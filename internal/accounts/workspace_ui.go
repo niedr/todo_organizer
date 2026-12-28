@@ -1,6 +1,12 @@
 package accounts
 
-import "net/http"
+import (
+	_ "embed"
+	"net/http"
+)
+
+//go:embed planning.js
+var planningRules string
 
 // This is a local development UI, not the offline-capable production PWA.
 func serveWorkspace(w http.ResponseWriter) {
@@ -11,12 +17,13 @@ func serveWorkspace(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(workspaceHTML))
 }
 
-const workspaceHTML = `<!doctype html>
+var workspaceHTML = `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aufgaben – lokaler Entwicklungsstand</title>
 <style>
 :root{font-family:"Inter",system-ui,sans-serif;color:#20263a;background:#f5f6fa;font-size:15px}*{box-sizing:border-box}body{margin:0}body>h1{margin:0;padding:23px 5%;background:#fff;border-bottom:1px solid #e8eaf1;color:#343b8c;font-size:1.35rem;letter-spacing:-.04em}body>p:not(#message){display:none}#message{position:relative;max-width:1100px;margin:0 auto;color:#a33945}#message:empty{display:none}[hidden]{display:none!important}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #e0e3ef;background:#fff;color:#39415e;border-radius:10px;padding:.65rem .9rem;font-weight:600;min-height:42px}button:hover{border-color:#9b9ee0;color:#4b4db2}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #b4b6f2;outline-offset:2px}input,select,textarea{border:1px solid #dfe3ed;background:#fff;border-radius:9px;padding:.7rem;max-width:100%;color:#293048}label{display:block;font-size:.85rem;font-weight:600;color:#646e85;margin:.85rem 0}label input,label select,label textarea{display:block;width:100%;margin-top:.4rem}fieldset{border:0;padding:0;margin:0}form h2{margin:0 0 1rem;font-size:1.08rem;color:#242a44}form{background:#fff;border:1px solid #e7e9f1;border-radius:16px;padding:1.2rem;margin:1rem 0}form button[type=submit],#task>button,#new-block{background:#585bd1;border-color:#585bd1;color:white}#login{max-width:410px;margin:12vh auto;padding:2rem;box-shadow:0 18px 55px #30365b10}#workspace{max-width:1200px;margin:0 auto;padding:28px 24px 80px;display:flex;flex-direction:column}#logout,#reload-list{align-self:flex-end}#logout{position:absolute;top:14px;right:5%}#reload-list{margin-bottom:12px}#workspace>h2{order:-5;margin:0;font-size:2rem;letter-spacing:-.04em}#workspace>.view-controls{order:-4;display:flex;flex-wrap:wrap;align-items:end;gap:8px;border-bottom:1px solid #e3e6ef;padding:18px 0;margin-bottom:12px}.view-controls label{margin:0 auto 0 0;min-width:170px}.view-controls button{border-color:transparent;background:transparent}.view-controls button[aria-pressed=true]{background:#e7e7fc;color:#494bb2}.creation{order:4;margin-top:10px}.creation>summary{cursor:pointer;list-style:none;background:#fff;border:1px solid #e6e9f2;border-radius:13px;padding:15px 18px;font-weight:650;color:#434a6c}.creation>summary::before{content:"＋";color:#5c5fd3;margin-right:10px}.creation form{margin:8px 0}#task .advanced{border-top:1px solid #eceef4;margin:1rem 0;padding-top:1rem}#task .advanced summary{cursor:pointer;color:#5b60b6;font-weight:600}#plan-editor{order:1}#calendar{order:-2;background:#fff;border:1px solid #e9ebf2;border-radius:18px;padding:20px 24px;margin:12px 0}#calendar h2{margin:0;font-size:1.2rem}#calendar-zone{color:#8b92a3;font-size:.8rem}#day-blocks{list-style:none;padding:0}#day-blocks>li{border-left:3px solid #777ae0;background:#f7f7ff;border-radius:8px;padding:12px;margin:10px 0}#day-blocks summary{cursor:pointer;font-weight:650}#day-blocks button{margin:8px 6px 0 0;min-height:36px;padding:.4rem .7rem}#list-view,#board{order:0}#list{padding:0;list-style:none}#list>li,.board-card{white-space:pre-wrap;background:#fff;border:1px solid #e9ebf2;border-radius:14px;padding:18px;margin:10px 0;box-shadow:0 3px 12px #23284708}.task-info{line-height:1.65;color:#333a52}.task-state{display:inline-block;background:#eef8f2;color:#34885c;border-radius:30px;padding:3px 9px;font-size:.75rem;margin:8px 4px 8px 0}.task-plan{color:#788197;font-size:.83rem;line-height:1.7}.task-status,.form-status{font-size:.85rem;color:#626c86;margin:.4rem 0}.task-status:empty,.form-status:empty{display:none}.task-complete,.task-edit-plan{min-height:34px;padding:.35rem .65rem;font-size:.8rem}.task-complete{color:#5357bc}#board{display:flex;gap:16px;overflow-x:auto;padding:12px 0}.board-column{min-width:260px;max-width:320px;flex:1;background:#eef0f7;border-radius:16px;padding:14px}.board-column h3{font-size:.9rem;margin:4px}.board-column ul{padding-left:0;list-style:none}.board-card{box-shadow:none}.move-form{padding:.6rem;margin:.5rem 0}.board-column .board-card li{margin:8px 0}#workspace>p{display:none}@media(max-width:650px){#workspace{padding:22px 16px 70px}.view-controls{gap:4px!important}.view-controls label{width:100%;margin-bottom:8px}.view-controls button{font-size:.82rem;padding:.55rem}#list>li{margin-left:0!important}#calendar{padding:18px}#logout{top:13px;right:16px}#login{margin:8vh 16px}}
 
 .task-creation{order:-3;margin:0 0 12px}.task-creation>summary{background:#585bd1;color:#fff;border-color:#585bd1;width:max-content;padding:12px 18px}.task-creation>summary::before{color:#fff}.creation:not(.task-creation){margin-top:8px}.empty-state{color:#788197;text-align:center;padding:2rem!important}.task-info{font-weight:550}.task-plan{display:inline-block;margin-top:8px}#reload-list{font-size:.8rem;border:0;background:transparent;margin-bottom:-36px;z-index:1}#list>li{overflow-wrap:anywhere}@media(max-width:650px){#reload-list{margin:0 0 6px} .task-creation>summary{width:100%} #list>li[data-depth="1"]{margin-left:12px!important}#list>li[data-depth]:not([data-depth="0"]){border-left:3px solid #c3c6ef}}
+.planning-gap{display:block;color:#95560a;font-size:.86rem;font-weight:600;margin-top:.4rem}.planning-gap:empty{display:none}
 </style></head>
 <body><h1>Aufgaben</h1><p>Lokaler Entwicklungsstand – noch nicht offlinefähig.</p><p id="message" role="status"></p><button id="retry-logout" hidden>Abmeldung erneut versuchen</button>
 <section id="uncertain-login" hidden><p>Die Anmeldeantwort ist unklar. Prüfe ausdrücklich, ob eine Sitzung für das angegebene Konto besteht; es wird nicht erneut angemeldet oder abgemeldet.</p><button id="check-uncertain">Sitzung prüfen</button><button id="back-to-login">Zur Anmeldung</button></section>
@@ -152,6 +159,10 @@ function taskRow(t,depth,effort) {
   button.onclick=()=>setCompleted(t.id,!t.completed);
   feedback.className='task-status'; feedback.setAttribute('role','status'); feedback.textContent=taskMessages.get(t.id)||'';
   li.append(info,document.createElement('br'),status,document.createTextNode(' '),button,document.createTextNode(' '),edit,document.createElement('br'),plan,feedback);
+  if(t.deadline && !t.completed) {
+    const gap=document.createElement('span');
+    gap.className='planning-gap'; gap.dataset.forTask=t.id; li.append(gap);
+  }
   return li;
 }
 function moveForm(t) {
@@ -218,6 +229,7 @@ function renderTasks() {
       section.append(heading,cards); el('board').append(section);
     }
   }
+  updateGaps(ordered,effort);
   renderCalendar(ordered);
   el('list-view').hidden=viewMode==='board' || viewMode==='calendar'; el('board').hidden=viewMode!=='board';
   for(const mode of ['list','board','today','upcoming','calendar']) el('view-'+mode).setAttribute('aria-pressed',String(viewMode===mode));
@@ -485,7 +497,7 @@ el('workspace-project').onchange=()=>{
   if((viewMode==='board' && el('workspace-project').value==='*') || viewMode==='today' || viewMode==='upcoming' || viewMode==='calendar') viewMode='list';
   renderTasks();
 };
-` + planningScript + calendarScript + `
+` + planningRules + planningScript + calendarScript + `
 for(const kind of kinds) {
   const form=el(kind);
   const changed=()=>revisions.set(form,(revisions.get(form)||0)+1);

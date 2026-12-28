@@ -1,4 +1,6 @@
 # Plan
+2i Aktuell 28.12.2026 · K12 lokal umgesetzt (D-27). Weiter mit K13. Die nachfolgenden Abschnitte beschreiben den Ausgangsstand.
+
 
 Stand: 20.11.2026. Aktuelle Phase: K06 ist committet; K07-Erfassung ist lokal implementiert und mit Go sowie Headless-Chromium geprüft. K08 ist als lokaler Auftrag implementiert und geprüft: Go-/Node-Nachweise und der vom Nutzer ausgeführte vollständige Chromium-Hostlauf bestehen (D-18). Der gemeinsame K07-/K08-Codecheckpoint ist in `ea7fa8e` committet. Q-05 ist mit Ja bestätigt. K09 Board/Listen und atomarer Abschnittswechsel ganzer Gruppen sind lokal implementiert; Go-/Node-Prüfungen bestehen, die Recovery-Korrektur und die Board-/Listenabläufe sind im vollständigen Nutzer-Hostlauf mit Exitcode 0 geprüft (D-22, ADR-016). K09 bis K11 sind lokal abgeschlossen. D-25 dokumentiert den Tageskalender und die Abnahme der Arbeitsblöcke. K10 ergänzt Aufwand, Wunschtag und Frist mit Go- und Chromium-Nachweisen (D-23/D-24). In der Sandbox bleibt der produktive Serverstart wegen der `/tmp`-Eigentümerprüfung blockiert; daraus folgt keine Geräte- oder Produktivfreigabe. Referenz: [Anforderungen](docs/requirements.md).
 

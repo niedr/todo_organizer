@@ -40,6 +40,20 @@ function remainingEffort(ordered) {
   }
   return result;
 }
+function updateGaps(ordered,effort) {
+  const gaps=planningGaps(ordered,effort,blocks,Date.now());
+  for(const node of document.querySelectorAll('.planning-gap')) {
+    const minutes=gaps.get(node.dataset.forTask);
+    node.textContent=minutes?'Bis zur Frist fehlen '+minutes+' min im Plan.':'';
+  }
+}
+function tickPlanning() {
+  if(el('workspace').hidden) return;
+  const ordered=orderedTasks();
+  updateGaps(ordered,remainingEffort(ordered));
+}
+setInterval(tickPlanning,60000);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) tickPlanning(); });
 function planningSummary(t,effort) {
   const lines=[];
   if(t.estimate_minutes!=null) lines.push('Aufwandsschätzung: '+t.estimate_minutes+' min');
