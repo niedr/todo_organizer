@@ -1,6 +1,6 @@
 # Abnahme und Nachweise
 
-Stand: 19.11.2026. Alle App-Abnahmefälle sind geplant und noch nicht ausgeführt.
+Stand: 20.11.2026. Die Tabelle beschreibt die vollständigen App-Abnahmefälle. Die lokalen Nachweise stehen in [DONE](../DONE.md). Der K09-Hostlauf (D-22) belegt den Fachablauf für A-03/A-04 in Chromium: Gruppenwechsel mit Inhaltserhalt und unabhängige Abschlüsse in Board und Liste. Das Menü wurde ohne Drag-and-drop geprüft, nicht per Touch auf realen Geräten. Daraus folgt keine vollständige Produktabnahme; insbesondere bleiben die übrigen Kontenressourcen aus A-01 sowie die Gerätefälle aus A-16 offen.
 
 Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobachtetes Ergebnis sowie bestanden/fehlgeschlagen/nicht ausgeführt. Screenshots ergänzen Prüfungen; sie ersetzen keine Aussage über das beobachtete Verhalten.
 
@@ -8,7 +8,7 @@ Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobacht
 |---|---|---|
 | A-01 | Zwei lokale Konten anlegen und anmelden. Jedes sieht nur eigene Projekte, Aufgaben, Labels, Kalenderverbindungen und E-Mail-Einstellungen. Fremde IDs eröffnen keinen Zugriff. | R-01 |
 | A-02 | Google-Kalender-Verbindung herstellen, trennen und widerrufene Berechtigung behandeln. Lokale Anmeldung und Aufgaben bleiben unabhängig nutzbar. | R-01, R-12 |
-| A-03 | Studium mit GNSS und DeepLearning als Abschnitten anlegen; Aufgaben mit Notizen, Links und Labels erstellen. Boardspalten entsprechen den Abschnitten. Verschieben erhält Inhalte und Zuordnungen. | R-03, R-04, R-19, R-20 |
+| A-03 | Studium mit GNSS und DeepLearning als Abschnitten anlegen; Aufgaben mit Notizen, Links und Labels erstellen. Boardspalten entsprechen den Abschnitten. Verschieben einer Hauptkarte nimmt gemäß Q-05 alle Nachfahren mit; Inhalte, Labels und unabhängige Erledigungszustände bleiben erhalten. Ein Kind kann nicht separat die Spalte wechseln. | R-03, R-04, R-19, R-20 |
 | A-04 | GNSS: Ex2 mit drei Unteraufgaben anlegen. Kinder einzeln erledigen; Hauptaufgabe bleibt offen, bis sie selbst abgehakt wird. Änderungen sind in Liste und Board konsistent. | R-04, R-08 |
 | A-05 | Am Mittwoch für „GNSS Ex2“ den Donnerstag von 10 bis 12 Uhr einplanen. Am Donnerstag um 9 Uhr zeigt Heute diesen Block unmittelbar mit Aufgabe und Uhrzeit. Er lässt sich ohne Planungsdialog öffnen. Beim Verschieben auf 14 Uhr behält der Block seine Dauer. Beim ausdrücklichen Absagen verschwindet der Block aus dem aktiven Tagesplan. Aufgabe, Freitagsfrist und ein separat geplanter zweiter Block bleiben in beiden Fällen erhalten. | R-05, R-06 |
 | A-06 | Aufgabe per Formular und per deutscher Schnelleingabe erfassen. Erkannte Werte vor Speichern sichtbar. Ursprüngliche Schätzung und manuell geänderter Restaufwand bleiben unterscheidbar. | R-07, R-11 |
@@ -26,6 +26,8 @@ Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobacht
 | A-18 | Vorläufiger Fall R-22: Von zwei Blöcken derselben offenen Aufgabe einen bestätigen. Aufgabe bleibt offen; Restaufwand bleibt unverändert; bestätigter Block wird am Folgetag nicht als verpasst vorgelegt. Aufgabenabschluss allein bestätigt keine anderen Blöcke als gearbeitet. Geplante Dauer und Bestätigung dürfen nicht als gemessene Ist-Arbeitszeit ausgegeben werden. | R-07, R-08, R-09, R-22 |
 | A-19 | Wochenübersicht: In einer Woche einen 120-Minuten-Block bestätigen und einen weiteren 120-Minuten-Block offen lassen. Summe ist zwei Stunden, auch wenn die Aufgabe offen bleibt. Bestätigung zurücknehmen ergibt null, erneut bestätigen wieder zwei Stunden ohne Duplikat. Ein bestätigter Block einer anderen Woche zählt dort; spätes Abhaken allein verschiebt seine Arbeitswoche nicht. Aufgabenabschluss und reine Tageszuweisungen ohne Dauer erzeugen keine bestätigten Stunden. Liste und Summe stimmen überein; Anzeige lautet sinngemäß geplante Dauer bestätigter Blöcke. Die technische Wochenzuordnung folgt dem ausdrücklich dokumentierten Default im Architekturentwurf. | R-23 |
 | A-20 | „GNSS Ex2“ mit Deadline Freitag 18 Uhr anlegen. Bei geöffneter App die Testuhr über den für den Test gesetzten Erinnerungszeitpunkt bewegen. Eine eigene Erinnerung mit Aufgabenname und Frist wird sichtbar. Je einmal mit und ohne Google-Verbindung prüfen, bei beiden Läufen ohne Arbeitsblock. Der Vorlauf im Test ist ein Beispielwert. | R-14 |
+
+A-05 ist mit kontrollierter Uhr und isolierten Daten in Chromium geprüft (D-25). Die gerätespezifischen Prüfungen zu A-16 bleiben offen.
 
 ## Beispielwerte statt echter Termine
 
