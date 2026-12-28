@@ -1,6 +1,6 @@
 # Kleine Aufträge für die Umsetzung
 
-Stand 19.11.2026. Alle K-Aufträge sind offen. Eine Zeile ist eine einzeln abnehmbare Änderung. „Nach“ nennt die fachlich erforderlichen Vorgänger. Die Reihenfolge in der Tabelle ist eine mögliche Arbeitsfolge. Geräteschritte können neben den lokalen Änderungen stattfinden.
+Stand 20.11.2026. K06 ist teilweise umgesetzt, K07 als lokaler Erfassungsauftrag abgeschlossen (D-13); vollständige A-01/A-03 bleiben offen. K08 ist als lokaler Auftrag mit Go-/Node-Tests und vollständigem Nutzer-Host-Browserlauf abgeschlossen (D-18); A-04 insgesamt bleibt bis Board/K09 offen. Die weiteren K-Aufträge sind offen. Eine Zeile ist eine einzeln abnehmbare Änderung. „Nach“ nennt die fachlich erforderlichen Vorgänger. Die Reihenfolge in der Tabelle ist eine mögliche Arbeitsfolge. Geräteschritte können neben den lokalen Änderungen stattfinden.
 
 Ein Agent liest die [Fachregeln](technik-v1.md) und die genannten [Abnahmefälle](acceptance.md), wählt einen freien Auftrag und markiert seine ID im [Todo](../TODO.md) als in Arbeit. Beim Abschluss Ergebnis, Version, ausgeführten Befehl oder Geräteablauf und beobachtetes Ergebnis in [Done](../DONE.md) eintragen. Die größeren W-Pakete schließen, sobald alle zugehörigen K-Aufträge und deren Nachweise vorliegen.
 

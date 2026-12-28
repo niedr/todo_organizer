@@ -86,6 +86,21 @@ func jsonRequestWithSetupToken(t *testing.T, handler http.Handler, method, path 
 	}
 	if cookie != nil {
 		req.AddCookie(cookie)
+		if strings.HasPrefix(path, "/api/v1/workspace/") || (path == "/session" && method == http.MethodDelete) {
+			identityRequest := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+			identityRequest.AddCookie(cookie)
+			identityResponse := httptest.NewRecorder()
+			handler.ServeHTTP(identityResponse, identityRequest)
+			if identityResponse.Code == http.StatusOK {
+				var identity struct {
+					ID string `json:"id"`
+				}
+				if err := json.Unmarshal(identityResponse.Body.Bytes(), &identity); err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set(accountHeader, identity.ID)
+			}
+		}
 	}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, req)
@@ -236,6 +251,21 @@ func TestMigrateRejectsUnsupportedOperatorSchemas(t *testing.T) {
 	}
 }
 
+func TestMigrateRejectsPartialOperatorIndex(t *testing.T) {
+	db := openTestDB(t, filepath.Join(t.TempDir(), "partial.sqlite"))
+	for _, statement := range []string{
+		`CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL, created_at INTEGER NOT NULL, operator_slot INTEGER)`,
+		`CREATE UNIQUE INDEX operator_partial ON accounts(operator_slot) WHERE role = 'user'`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Migrate(db); err == nil || !strings.Contains(err.Error(), "operator_slot must have a unique constraint") {
+		t.Fatalf("partial index: got %v, want rejection", err)
+	}
+}
+
 func TestSetupLoginAndSessionProtection(t *testing.T) {
 	handler, db := testServer(t)
 	credentials := map[string]string{"email": " Owner@Example.test ", "password": "correct horse battery"}
@@ -362,7 +392,7 @@ func TestLoginRejectsPasswordsOverBcryptLimit(t *testing.T) {
 	}
 }
 
-func TestExpiredSessionIsRejectedAndCookieCleared(t *testing.T) {
+func TestExpiredSessionIsRejectedWithoutClearingNewerCookie(t *testing.T) {
 	handler, db := testServer(t)
 	setup := jsonRequestWithSetupToken(t, handler, http.MethodPost, "/setup", map[string]string{
 		"email": "operator@example.test", "password": "operator secret pass",
@@ -379,14 +409,8 @@ func TestExpiredSessionIsRejectedAndCookieCleared(t *testing.T) {
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("expired session status = %d, want 401", response.Code)
 	}
-	var clearedCookie *http.Cookie
-	for _, candidate := range response.Result().Cookies() {
-		if candidate.Name == sessionCookie {
-			clearedCookie = candidate
-		}
-	}
-	if clearedCookie == nil || clearedCookie.MaxAge >= 0 || !clearedCookie.HttpOnly || clearedCookie.SameSite != http.SameSiteStrictMode {
-		t.Fatalf("expired session cookie was not safely cleared: %+v", clearedCookie)
+	if response.Header().Get("Set-Cookie") != "" {
+		t.Fatal("late expired-session response must not clear a newer cookie")
 	}
 	var sessionCount int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sessions WHERE token_hash = ?", hashToken(cookie.Value)).Scan(&sessionCount); err != nil {

@@ -23,6 +23,7 @@ import (
 
 const (
 	sessionCookie    = "app_session"
+	accountHeader    = "X-Workspace-Account"
 	sessionAge       = 30 * 24 * time.Hour
 	setupTokenMinLen = 32
 	passwordMin      = 12
@@ -117,6 +118,15 @@ func Migrate(db *sql.DB) error {
 	if err := validateOperatorSlotSchema(tx); err != nil {
 		return err
 	}
+	if err := migrateProjects(tx); err != nil {
+		return err
+	}
+	if err := migrateWorkspaceV3(tx); err != nil {
+		return err
+	}
+	if err := migrateWorkspaceV4(tx); err != nil {
+		return err
+	}
 	if _, err := tx.Exec("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)", time.Now().Unix()); err != nil {
 		return err
 	}
@@ -164,7 +174,7 @@ func validateOperatorSlotSchema(tx *sql.Tx) error {
 			_ = indexes.Close()
 			return err
 		}
-		if unique == 1 {
+		if unique == 1 && partial == 0 {
 			uniqueIndexes = append(uniqueIndexes, name)
 		}
 	}
@@ -227,6 +237,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == "/" && r.Method == http.MethodGet {
+		serveWorkspace(w)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/workspace/") {
+		h.authenticated(w, r, h.workspace)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/v1/me":
 		if r.Method != http.MethodGet {
@@ -348,18 +366,54 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if !h.issueSession(w, r, a.ID) {
 		return
 	}
+	// The ID is also available if the client receives headers but loses the body.
+	w.Header().Set(accountHeader, a.ID)
 	writeJSON(w, http.StatusOK, a)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		tokenHash := hashToken(cookie.Value)
-		if _, err := h.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash = ?", tokenHash); err != nil {
+	expected := r.Header.Get(accountHeader)
+	if expected == "" {
+		writeError(w, http.StatusBadRequest, "workspace account header required")
+		return
+	}
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil || cookie.Value == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	tx, err := h.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	defer tx.Rollback()
+	tokenHash := hashToken(cookie.Value)
+	var actual string
+	var expiresAt int64
+	err = tx.QueryRowContext(r.Context(), "SELECT account_id, expires_at FROM sessions WHERE token_hash = ?", tokenHash).Scan(&actual, &expiresAt)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if err == nil && expiresAt > time.Now().Unix() && actual != expected {
+		writeError(w, http.StatusConflict, "workspace account changed")
+		return
+	}
+	if err == nil {
+		// Only the exact request token is removed; an expired token may be
+		// cleaned up regardless of its former account.
+		if _, err := tx.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash = ?", tokenHash); err != nil {
 			writeError(w, http.StatusInternalServerError, "internal error")
 			return
 		}
 	}
-	h.clearCookie(w)
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	// Never clear a shared browser cookie here: a later login in another tab may
+	// have replaced it while this response was in flight. The token is revoked.
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -415,11 +469,20 @@ func (h *Handler) authenticated(w http.ResponseWriter, r *http.Request, next fun
 		FROM sessions s JOIN accounts a ON a.id = s.account_id
 		WHERE s.token_hash = ?`, hashToken(cookie.Value)).
 		Scan(&a.ID, &a.Email, &a.Role, &createdAt, &expiresAt)
-	if err != nil || expiresAt <= time.Now().Unix() {
-		if err == nil {
-			_, _ = h.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash = ?", hashToken(cookie.Value))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusUnauthorized, "authentication required")
+		} else {
+			writeError(w, http.StatusInternalServerError, "internal error")
 		}
-		h.clearCookie(w)
+		return
+	}
+	if expiresAt <= time.Now().Unix() {
+		if _, err := h.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash = ?", hashToken(cookie.Value)); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		// A late 401 must not clear a newer session cookie in another tab.
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -448,14 +511,6 @@ func (h *Handler) issueSession(w http.ResponseWriter, r *http.Request, accountID
 		Expires: created.Add(sessionAge), MaxAge: int(sessionAge.Seconds()),
 	})
 	return true
-}
-
-func (h *Handler) clearCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: "", Path: "/", HttpOnly: true,
-		Secure: h.secureCookie, SameSite: http.SameSiteStrictMode,
-		Expires: time.Unix(0, 0), MaxAge: -1,
-	})
 }
 
 func (h *Handler) accountByID(ctx context.Context, id string) (account, error) {

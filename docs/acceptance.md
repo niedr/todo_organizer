@@ -1,6 +1,6 @@
 # Abnahme und Nachweise
 
-Stand: 19.11.2026. Alle App-Abnahmefälle sind geplant und noch nicht ausgeführt.
+Stand: 20.11.2026. Die Tabelle beschreibt die vollständigen App-Abnahmefälle. Lokale Teilnachweise für Konten, Erfassung und Unteraufgaben stehen in [DONE](../DONE.md), zuletzt K08 einschließlich des vollständigen Nutzer-Host-Browserlaufs (D-18). Daraus folgt keine vollständige Produktabnahme: A-01/A-03/A-04 insgesamt und die weiteren Fach-/Betriebs-/Gerätefälle bleiben offen; A-04 benötigt noch die konsistente Boarddarstellung aus K09.
 
 Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobachtetes Ergebnis sowie bestanden/fehlgeschlagen/nicht ausgeführt. Screenshots ergänzen Prüfungen; sie ersetzen keine Aussage über das beobachtete Verhalten.
 

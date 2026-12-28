@@ -112,4 +112,62 @@ Der Nutzer möchte am geplanten Tag direkt anfangen können. Ein vorgemerkter Ta
 
 **Folgen:** `APP_DB_PATH` muss in einer vertrauenswürdigen Linux-Verzeichnisstruktur liegen; Symlink-Pfade und nicht unterstützte Alt-Datenbanken müssen vor dem Start bereinigt oder durch eine gesonderte geprüfte Migration ersetzt werden. Ein Schemafehler verhindert den Serverstart. Die Prüfung schützt nicht gegen einen Angreifer unter derselben Dienst-UID.
 
-**Prüfnachweis:** Go-Tests prüfen den geöffneten SQLite-Dateipfad über `PRAGMA database_list`, Dateimodus, Symlink-/Dateityp-/Ancestor-Ablehnungen, neue Verbindungen und alte Schemas. Im Sandbox-Test wird die Vertrauenswurzel auf ein privates Testverzeichnis begrenzt; die produktive Eigentümerprüfung bis `/` und der echte Pi-Betrieb bleiben separat zu prüfen.
+**Prüfnachweis:** Go-Tests prüfen den geöffneten SQLite-Dateipfad über `PRAGMA database_list`, Dateimodus, Symlink-/Dateityp-/Ancestor-Ablehnungen, neue Verbindungen und alte Schemas. Im Sandbox-Test wird die Vertrauenswurzel auf ein privates Testverzeichnis begrenzt; die produktive Eigentümerprüfung bis `/` und der echte Pi-Betrieb bleiben separat zu prüfen. Partielle Unique-Indizes werden seit D-12 ebenfalls abgelehnt.
+
+## ADR-012 — Lokaler K07-Vertikalschnitt vor Offline-Vertrag
+
+**Status:** Technische Zwischenlösung, keine Produktivfreigabe. **Grundlage:** R-01/R-03, Teilnachweise A-01/A-03.
+
+**Kontext:** Der lokale Kontencheckpoint benötigt einen kleinen prüfbaren Projekt-/Aufgabenablauf. Der vorgeschlagene Offline-Operationsvertrag ist noch nicht umgesetzt.
+
+**Entscheidung:** Migration 2 legt kontogebundene Projekt-, Abschnitts- und Aufgabentabellen mit zusammengesetzten Fremdschlüsseln an. Eine kleine lokale Online-Formularseite verwendet vorläufige sitzungsgebundene JSON-Endpunkte; sie implementieren ausdrücklich weder Offline-Warteschlange noch idempotente Operations-IDs. Nicht migrierte vorhandene Workspace-Tabellen und fehlende Tabellen trotz Marker 2 werden abgelehnt; eine vollständige Prüfung der vorhandenen Spalten und Constraints steht aus.
+
+**Alternativen:** Erst den vollständigen Offline-/Abgleichvertrag entwickeln; lediglich ein Backend ohne Formular implementieren. **Folgen:** Früher lokaler Test möglich, aber weder endgültige Schnittstelle noch Offline-Fähigkeit oder Browser-/Gerätefreigabe. Migration bestehender Produktivdaten benötigt gesonderte Sicherungs-, Restore- und Rückwegprüfung.
+
+**Prüfnachweis:** Isolierte Go-Tests zu Authentifizierung, Konto- und Referenztrennung, Datenbank-Neuöffnung und Upgrade einer unabhängigen K06-Schema-Fixture; zum D-12-Stand war kein Browserlauf ausgeführt. Ergänzung zu Migration 3 und dem späteren Browserlauf: ADR-013/D-13.
+
+## ADR-013 — Eingang, kontogebundene Labels und defensiver V2-Umbau
+
+**Status:** Lokaler Entwicklungsstand, keine Produktivfreigabe. **Grundlage:** R-01/R-03/R-19, Teilnachweise A-01/A-03.
+
+**Kontext:** Der Erfassungsablauf benötigt Aufgaben ohne Projekt oder ohne Abschnitt und Labels über Projekte hinweg. Ein zusammengesetzter SQLite-Fremdschlüssel allein schützt bei NULL-Spalten nicht. Migration 3 muss den befüllten V2-Stand erhalten.
+
+**Entscheidung:** Projekt und Abschnitt sind optional, ein Abschnitt setzt aber ein Projekt voraus. Neben dem zusammengesetzten Abschnitt-FK bleibt ein eigener Projekt-/Konto-FK bestehen. Labels gehören einem Konto und Zuordnungen prüfen beide Eigentümer; Aufgabe und Labels werden transaktional gespeichert. Als technische Defaults gelten Prioritäten 0–3 und ein optionaler HTTP(S)-Link; der Link wird als Text angezeigt. Migration 3 baut die Aufgabentabelle transaktional um. Bekannte V2-/V3-Tabellendefinitionen werden validiert, unbekannte Views, auf Aufgaben bezogene Trigger, zusätzliche Aufgabenindizes und eingehende Fremdschlüssel vor dem Umbau abgelehnt.
+
+**Alternativen:** Eingang als festes künstliches Projekt; fehlende Abschnitte nur in der API prüfen; unbekannte V2-Tabellen blind umbauen. **Folgen:** Eingang bleibt ohne künstliche Projektzuordnung modelliert; unerwartete V2-Schemata stoppen statt riskant umgebaut zu werden. Der strenge DDL-Vergleich kann auch funktional gleichwertige, anders formulierte Schemas abweisen. Es handelt sich nicht um eine vollständige Datenbankintegritätsprüfung oder einen geprüften produktiven Rückweg.
+
+**Prüfnachweis:** Go-Tests für NULL-/Fremdschlüssel, fremde Labels, V2-Fixture und Rollback; Chromium-Headless-Test für den lokalen Formularablauf und Kontowechsel. Details und Grenzen in D-13.
+
+## ADR-014 — Kontobindung und konservative Formular-/Sitzungszustände
+
+**Status:** Lokale technische Zwischenlösung; kein vollständiger A-01-Nachweis oder Produktivfreigabe. **Grundlage:** R-01/R-03/R-19/R-20, Teilbereiche A-01/A-03.
+
+**Kontext:** Browser-Tabs teilen den Sitzungs-Cookie. Ein alter Tab darf seinen Entwurf nach einem Kontowechsel nicht unter dem neuen Konto speichern oder dessen Sitzung abmelden. Antworten können ausbleiben oder nach neueren Aktionen eintreffen; das Browser-Löschen eines Cookies in einer späten Logout-/401-Antwort kann eine neuere Sitzung überschreiben.
+
+**Entscheidung:** Jede Workspace-Anfrage und `DELETE /session` trägt `X-Workspace-Account` mit der erwarteten Konto-ID. Die Sitzung **derselben Anfrage** bleibt die Autorisierungsquelle; der Server vergleicht die erwartete ID vor Zugriff bzw. Widerruf. Fehlender Header ergibt 400, ein gültiger Token eines anderen Kontos 409. Logout widerruft nur den mitgesendeten Token; ein fehlender, ungültiger oder abgelaufener Token ergibt 204, Datenbankfehler 500. Logout und ungültige Sitzungen senden keinen Cookie-löschenden `Set-Cookie`-Header; ein ungültiger Cookie bleibt deshalb bis zur nächsten Anmeldung oder seinem Ablauf im Browser. Erfolgreiches Login nennt die Konto-ID zusätzlich im Antwortheader `X-Workspace-Account`.
+
+Die Oberfläche bindet Formulare an das bestätigte Konto, sperrt sie bei Kontokonflikt und hält deren Entwürfe nur im geöffneten Tab verborgen; ein ausdrücklicher erneuter Identitätsabgleich desselben Kontos und erfolgreicher Listenabruf öffnen sie wieder. Einzelne Refresh-Antworten werden auch nach einem früheren Fehler auf 401/Kontokonflikt beobachtet. Nach unklarer Login-Antwort prüft ein ausdrücklicher Klick `/me` gegen die Konto-ID aus dem Loginheader, falls vorhanden, und die eingegebene normalisierte Adresse; ohne Header nur gegen diese Adresse. Ein anderes Konto wird weder übernommen noch abgemeldet. Schreib- und Login-Formulare verhindern gleichzeitiges Doppelsenden; Formularmeldungen unterscheiden bestätigtes Speichern, bestätigte Ablehnung und unklaren Ausgang. Eine manuelle Listenaktualisierung bewahrt den Entwurf.
+
+**Alternativen:** Konto ausschließlich aus gemeinsamem Cookie ableiten; Cookie bei jeder Abmeldung/401 löschen; neue Sitzung und Entwürfe automatisch übernehmen; alle fehlerhaften POSTs als fehlgeschlagen anzeigen. Diese Alternativen riskieren kontoübergreifende Schreibvorgänge, Verlust neuer Cookies oder irreführende Wiederholungen.
+
+**Folgen und Grenzen:** Der Header ist keine eigenständige Authentifizierung und bindet an ein Konto, nicht an einen bestimmten Token. Ein Logout-Retry kann bei zwischenzeitlich neuer Sitzung **desselben** Kontos diese neue Sitzung widerrufen. Ein inaktiver Tab erkennt einen Kontowechsel erst bei einer Anfrage. Verspätete erfolgreiche Login-Header können einen inzwischen gesetzten Cookie eines anderen Tabs weiterhin ersetzen; der nächste gebundene Zugriff sperrt den betroffenen alten Tab, verhindert aber das Überschreiben des Cookies nicht. Entwürfe und Warnungen überleben kein Schließen/Neuladen des Tabs. Nach unbekanntem POST-Ausgang kann eine bewusste Wiederholung duplizieren: keine Idempotenz oder Offline-Warteschlange. Konsistente Sitzungswechsel und dauerhafte Entwürfe erfordern gesonderte Folgearbeit (W-22/W-09).
+
+**Prüfnachweis:** Go-Tests für Header, Konto-/Logout-Konflikt, Fehler und abgelaufenen Fremdtoken; isoliertes Chromium für Wiederherstellung, Formular-Races, zwei Tabs und vor Browserzustellung gepufferte Logout-/401-/Login-HTTP-Header. Einzelheiten und nicht ausgeführte Prüfungen in D-14.
+
+## ADR-015 — Additive Unteraufgabenbeziehungen und expliziter Abschluss
+
+**Status:** Lokale K08-Implementierung mit Go-/Node-Nachweisen und vollständigem Nutzer-Host-Browserlauf geprüft (D-18). Keine Geräte- oder Produktivfreigabe. **Grundlage:** R-01/R-03/R-08; Teilbereiche A-01/A-04.
+
+**Kontext:** K08 benötigt Elternbeziehungen und einen manuellen Abschluss ohne automatische Kaskade. Ein erneuter Umbau der V3-Aufgabentabelle würde vorhandene Label-FKs und weitere Abhängigkeiten betreffen. Die genaue maximale Hierarchietiefe ist nicht vom Nutzer festgelegt.
+
+**Entscheidung:** Migration 4 ergänzt `task_states` mit Aufgabe, Konto, optionaler Eltern-ID und booleschem Abschluss. Zusammengesetzte FKs binden Aufgabe und Eltern an dasselbe Konto; CHECKs schützen Boolean und direkte Selbstreferenzen. Bestehende Aufgaben ohne Zustand bleiben offene Hauptaufgaben. Neue Aufgaben und Zustand entstehen gemeinsam mit Labels in einer Transaktion. Der Wiederanlauf prüft Tabellendefinition und den neuen Elternindex; dies ersetzt keine umfassende Integritätsprüfung (W-21).
+
+Eltern dürfen nur bei der Erstellung aus vorhandenen eigenen Aufgaben gewählt werden, nicht per PATCH geändert werden. Neue serverseitige IDs und unveränderliche Eltern verhindern API-Zyklen; beliebige direkte SQL-Änderungen können weiterhin Zyklen erzeugen. Keine zusätzliche fachliche Tiefenbeschränkung; die lokale Darstellung arbeitet iterativ und begrenzt nur die visuelle Einrückung.
+
+Projekt und Abschnitt werden bei der Erstellung vom Elternteil kopiert; widersprüchliche explizite Angaben werden abgewiesen. Eine dynamische Vererbung oder ein Verschiebevertrag ist damit noch nicht festgelegt. Vor K09 muss das gemeinsame beziehungsweise unabhängige Verschieben eines Teilbaums konkretisiert und geprüft werden. Labels, Notiz und weitere Zusatzfelder werden nicht automatisch vererbt.
+
+Abschluss und Wiederöffnung sind explizite Zielwerte, keine Toggle-Operationen. Sie ändern keine Eltern oder Kinder; die Hauptaufgabe darf der Nutzer auch bei offenen Kindern manuell abschließen. Ausgelassene PATCH-Felder bleiben unverändert, `null` und leere Updates sind ungültig. Titel und Status werden atomar geändert. Ein bestätigter PATCH aktualisiert den lokalen Status und verwirft früher gestartete Listensnapshots; ein verlorener Ausgang wird dagegen als unklar angezeigt und nicht automatisch wiederholt. Bisherige Kontobindung und W-22-Grenzen bleiben bestehen.
+
+**Alternativen:** Erneuter Rebuild der Aufgabentabelle; automatische Elternabschlüsse; Begrenzung auf genau eine Kindebene; serverseitiges Toggle. **Folgen:** V3-Daten bleiben unverändert, aber Lesezugriffe benötigen einen kontogebundenen LEFT JOIN. Das optionale Zustandsmodell und die Erstellungskopie sind technische Zwischenverträge, kein fertiger Offline-/Abgleichvertrag. Aufgabenabschluss hat hier mangels Planung noch keine Blockfolgen; deren Umsetzung bleibt K11/K13.
+
+**Prüfnachweis:** D-15 mit Go-Tests für drei Kinder, unabhängigen Abschluss und Wiederöffnung, Kontentrennung, Constraint-Ablehnungen, V3-Fixture, Persistenz und Rollback. Erweiterte Chromium-Fälle liefen nach den Testselektor-/PATCH-Pufferkorrekturen vollständig auf dem Nutzer-Host mit PASS durch (D-18); fünf ergänzende Node-Puffertests bestehen. D-16/D-17 halten die vorherigen Fehlläufe fest. Die Sandbox lehnt weiterhin den fremden `/tmp`-Eigentümer beim produktiven Serverstart ab; der erfolgreiche Hostlauf erforderte kein Abschwächen dieser Pfadprüfung. A-04 insgesamt bleibt bis Board/K09 offen.

@@ -1,0 +1,1117 @@
+// Isolated local development test. Requires Playwright and a freshly built APP_SERVER_BIN.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const { randomBytes } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { installCompletionBuffer } = require('./completion-buffer.cjs');
+
+let base, port, server, browser;
+const token = randomBytes(32).toString('hex');
+const password = 'correct horse battery';
+if (!process.env.APP_SERVER_BIN || !process.env.TMPDIR) {
+  throw new Error('Set APP_SERVER_BIN and TMPDIR');
+}
+const dir = fs.mkdtempSync(path.join(process.env.TMPDIR, 'workspace-browser-'));
+fs.chmodSync(dir, 0o700);
+
+async function within(pending, label) {
+  let timer;
+  try {
+    return await Promise.race([pending, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Timed out: ' + label)), 30000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function start() {
+  server = spawn(process.env.APP_SERVER_BIN, [], {
+    env: {
+      ...process.env,
+      APP_DB_PATH: path.join(dir, 'test.sqlite'),
+      APP_ADDR: '127.0.0.1:' + port,
+      APP_SETUP_TOKEN: token,
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let startupDiagnostics = '';
+  server.stderr.on('data', bytes => { startupDiagnostics = (startupDiagnostics + bytes.toString()).slice(-2000); });
+  for (let i = 0; i < 100; i++) {
+    try {
+      const r = await fetch(base);
+      if (r.ok) return;
+    } catch {}
+    if (server.exitCode !== null) throw new Error('server exited: ' + startupDiagnostics);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error('server did not start');
+}
+
+async function stop() {
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+    await once(server, 'exit');
+  }
+  server = null;
+}
+
+async function login(page, email) {
+  await page.locator('#login [name=email]').fill(email);
+  await page.locator('#login [name=password]').fill(password);
+  await page.locator('#login button').click();
+  await page.locator('#workspace').waitFor({ state: 'visible' });
+}
+
+async function workspaceTasks(page) {
+  return page.evaluate(async () => {
+    const identity = await (await fetch('/api/v1/me')).json();
+    const response = await fetch('/api/v1/workspace/tasks', { headers: { 'X-Workspace-Account': identity.id } });
+    if (!response.ok) throw new Error('workspace tasks: ' + response.status);
+    return response.json();
+  });
+}
+
+async function bufferOldRefresh(page, failOld) {
+  await page.evaluate(fail => {
+    const original = window.fetch.bind(window);
+    let armed = true;
+    const gate = new Promise(resolve => { window.__releaseSameAccountRefresh = resolve; });
+    window.__sameAccountBuffered = false;
+    window.__sameAccountDone = false;
+    window.__sameAccountError = '';
+    window.fetch = async (...args) => {
+      if (armed && String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'GET') {
+        armed = false;
+        const response = await original(...args), bytes = await response.arrayBuffer();
+        window.__sameAccountBuffered = true;
+        await gate;
+        if (fail) throw new Error('delayed old refresh failure');
+        return new Response(bytes, { status: response.status, headers: response.headers });
+      }
+      return original(...args);
+    };
+    window.refresh().then(
+      result => { window.__sameAccountResult = result; window.__sameAccountDone = true; },
+      error => { window.__sameAccountError = String(error); window.__sameAccountDone = true; },
+    );
+  }, failOld);
+  await page.waitForFunction(() => window.__sameAccountBuffered === true);
+}
+
+async function accountTasks(email) {
+  const response = await fetch(base + '/session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+  });
+  assert.equal(response.status, 200);
+  const identity = await response.json(), cookie = response.headers.get('set-cookie').split(';')[0];
+  const tasks = await fetch(base + '/api/v1/workspace/tasks', { headers: { Cookie: cookie, 'X-Workspace-Account': identity.id } });
+  assert.equal(tasks.status, 200);
+  return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed }));
+}
+
+async function testSubtasks(browser) {
+  const context = await browser.newContext(), page = await context.newPage();
+  try {
+    await page.goto(base);
+    await login(page, 'first@example.test');
+    const form = page.locator('#task');
+    const save = async title => {
+      await form.locator('[name=title]').fill(title);
+      await form.locator('button').click();
+      await page.waitForFunction(() => !document.querySelector('#task button').disabled);
+      const found = (await workspaceTasks(page)).find(t => t.title === title);
+      assert.ok(found, title + ' saved');
+      await page.locator('#list li[data-task-id="' + found.id + '"]').waitFor();
+      return found;
+    };
+    const row = id => page.locator('#list li[data-task-id="' + id + '"]');
+    const state = async (id, completed) => {
+      await row(id).locator('.task-state').filter({ hasText: completed ? /^Erledigt$/ : /^Offen$/ }).waitFor();
+      await row(id).locator('button:enabled').waitFor();
+    };
+    await form.locator('[name=project_id]').selectOption({ label: 'Studium' });
+    await form.locator('[name=section_id]').selectOption({ label: 'GNSS' });
+    const parent = await save('GNSS Ex2 K08');
+    await form.locator('[name=parent_id]').selectOption(parent.id);
+    assert.equal(await form.locator('[name=project_id]').isDisabled(), true);
+    assert.equal(await form.locator('[name=section_id]').isDisabled(), true);
+    const children = [];
+    for (let i = 1; i <= 3; i++) {
+      const child = await save('K08 Aufgabe ' + i);
+      assert.equal(child.parent_id, parent.id);
+      assert.equal(child.project_id, parent.project_id);
+      assert.equal(child.section_id, parent.section_id);
+      assert.equal(await row(child.id).getAttribute('data-depth'), '1');
+      children.push(child);
+    }
+    for (const child of children) {
+      await row(child.id).getByRole('button', { name: 'Erledigen', exact: true }).click();
+      await state(child.id, true);
+      await state(parent.id, false);
+    }
+    await row(parent.id).getByRole('button', { name: 'Erledigen', exact: true }).click();
+    await state(parent.id, true);
+    await row(children[0].id).getByRole('button', { name: 'Wieder öffnen', exact: true }).click();
+    await state(children[0].id, false);
+    await state(parent.id, true);
+    await stop(); await start(); await page.reload();
+    await state(parent.id, true); await state(children[0].id, false); await state(children[1].id, true);
+
+    // Explicitly leaving the parent selection creates a root, not another child.
+    await form.locator('[name=parent_id]').selectOption(children[0].id);
+    await form.locator('[name=parent_id]').selectOption('');
+    assert.equal(await form.locator('[name=project_id]').isDisabled(), false);
+    assert.equal(await form.locator('[name=section_id]').isDisabled(), false);
+    await form.locator('[name=project_id]').selectOption('');
+    const root = await save('K08 neue Hauptaufgabe');
+    assert.equal(root.parent_id, ''); assert.equal(root.project_id, '');
+
+    // Read a pre-PATCH snapshot, then delay its delivery. A confirmed PATCH
+    // followed by a failed refresh must still retain the known target state.
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      const gate = new Promise(resolve => { window.__releaseTaskSnapshot = resolve; });
+      let old = true, failRefresh = false;
+      window.__completionPosts = 0;
+      window.__restoreTaskFetch = () => { window.fetch = original; };
+      window.fetch = async (...args) => {
+        if (String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'GET') {
+          if (old) {
+            old = false;
+            const response = await original(...args), bytes = await response.arrayBuffer();
+            window.__taskSnapshotBuffered = true; await gate;
+            return new Response(bytes, { status: response.status, headers: response.headers });
+          }
+          if (failRefresh) { failRefresh = false; throw new Error('isolated failed list refresh'); }
+        }
+        if (args[1]?.method === 'PATCH') {
+          window.__completionPosts++;
+          const response = await original(...args);
+          failRefresh = response.ok;
+          return response;
+        }
+        return original(...args);
+      };
+      window.__oldTaskRefresh = window.refresh();
+    });
+    await page.waitForFunction(() => window.__taskSnapshotBuffered === true);
+    await row(root.id).getByRole('button', { name: 'Erledigen', exact: true }).click();
+    await row(root.id).locator('.task-status').filter({ hasText: 'Gespeichert; Liste konnte nicht aktualisiert werden.' }).waitFor();
+    await state(root.id, true);
+    await page.evaluate(async () => { window.__releaseTaskSnapshot(); await window.__oldTaskRefresh; });
+    await state(root.id, true);
+    await page.evaluate(() => window.__restoreTaskFetch());
+
+    // Lost PATCH response is not a confirmed local update. No automatic retry
+    // or opposite toggle; a manual refresh reveals the committed target state.
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      const gate = new Promise(resolve => { window.__releaseTaskPatch = resolve; });
+      let armed = true;
+      window.__completionPosts = 0;
+      window.fetch = async (...args) => {
+        if (args[1]?.method === 'PATCH') window.__completionPosts++;
+        if (armed && args[1]?.method === 'PATCH') {
+          armed = false;
+          const response = await original(...args); await response.arrayBuffer();
+          window.__taskPatchBuffered = true; await gate;
+          throw new Error('isolated lost PATCH response');
+        }
+        return original(...args);
+      };
+    });
+    await row(root.id).getByRole('button', { name: 'Wieder öffnen', exact: true }).click();
+    await page.waitForFunction(() => window.__taskPatchBuffered === true);
+    assert.equal(await row(root.id).locator('button').isDisabled(), true);
+    await page.evaluate(id => window.setCompleted(id, false), root.id);
+    assert.equal(await page.evaluate(() => window.__completionPosts), 1);
+    await page.evaluate(() => window.__releaseTaskPatch());
+    await row(root.id).locator('.task-status').filter({ hasText: 'Speicherstatus unklar.' }).waitFor();
+    await state(root.id, true);
+    assert.equal(await page.evaluate(() => window.__completionPosts), 1);
+    await page.locator('#reload-list').click(); await state(root.id, false);
+    assert.equal(await page.evaluate(() => window.__completionPosts), 1);
+  } finally { await context.close(); }
+}
+
+async function testCompletionAccountSwitch(browser) {
+  const context = await browser.newContext(), first = await context.newPage();
+  let failure;
+  try {
+    await first.goto(base); await login(first, 'first@example.test');
+    const task = (await workspaceTasks(first)).find(t => t.title === 'K08 neue Hauptaufgabe');
+    await first.evaluate(() => {
+      const original = window.setCompleted;
+      window.__pendingCompletions = [];
+      window.__completionErrors = [];
+      window.setCompleted = (...args) => {
+        const pending = original(...args);
+        // Observe rejection immediately; retain the original Promise so the
+        // exact later await still fails and cleanup cannot mask the cause.
+        pending.catch(error => { window.__completionErrors.push(String(error)); });
+        window.__pendingCompletions.push(pending); return pending;
+      };
+    });
+    const beforeB = await accountTasks('second@example.test');
+    const second = await context.newPage(); await second.goto(base); await second.locator('#workspace').waitFor({ state: 'visible' });
+    await second.locator('#logout').click(); await second.locator('#login').waitFor({ state: 'visible' }); await login(second, 'second@example.test');
+    const response = first.waitForResponse(r => r.request().method() === 'PATCH');
+    await first.locator('#list li[data-task-id="' + task.id + '"] button').click();
+    assert.equal((await response).status(), 409);
+    await first.locator('#account-conflict').waitFor({ state: 'visible' });
+    assert.deepEqual(await accountTasks('second@example.test'), beforeB);
+    await second.locator('#logout').click(); await second.locator('#login').waitFor({ state: 'visible' }); await login(second, 'first@example.test');
+    await first.locator('#retry-account').click(); await first.locator('#workspace').waitFor({ state: 'visible' });
+
+    // Same-account recovery while a PATCH response is pending must not leave
+    // its button disabled after the old epoch finishes.
+    await first.evaluate(installCompletionBuffer, { taskPath: '/api/v1/workspace/tasks/' + task.id });
+    const recoveryIndex = await first.evaluate(() => window.__pendingCompletions.length);
+    await first.locator('#list li[data-task-id="' + task.id + '"] button').click();
+    await first.waitForFunction(() => window.__completionBuffer.ready);
+    assert.deepEqual(await first.evaluate(() => {
+      const b = window.__completionBuffer;
+      return { count: b.count, status: b.status, error: b.error, pending: window.__pendingCompletions.length };
+    }), { count: 1, status: 204, error: '', pending: recoveryIndex + 1 });
+    await first.evaluate(() => { window.__completionBuffer.failNextList = true; });
+    await first.locator('#reload-list').click(); await first.locator('#identity-recovery').waitFor({ state: 'visible' });
+    await first.locator('#retry-identity').click(); await first.locator('#workspace').waitFor({ state: 'visible' });
+    assert.equal(await first.evaluate(() => window.__completionBuffer.injected401s), 1);
+    assert.equal(await first.locator('#list li[data-task-id="' + task.id + '"] button').isDisabled(), true);
+    await within(first.evaluate(async index => {
+      window.__completionBuffer.release(); await window.__pendingCompletions[index];
+    }, recoveryIndex), 'same-account completion handler ended');
+    await first.locator('#list li[data-task-id="' + task.id + '"] button:enabled').waitFor();
+    assert.equal(await first.evaluate(() => window.__completionBuffer.count), 1);
+    await first.evaluate(() => window.__completionBuffer.restore());
+
+    // Delay a successful old PATCH across logout/login. Its result must not
+    // replace B's list or disclose an A task message in B's workspace.
+    await first.evaluate(installCompletionBuffer, { taskPath: '/api/v1/workspace/tasks/' + task.id });
+    const pendingIndex = await first.evaluate(() => window.__pendingCompletions.length);
+    await first.locator('#list li[data-task-id="' + task.id + '"] button').click();
+    await first.waitForFunction(() => window.__completionBuffer.ready);
+    assert.deepEqual(await first.evaluate(() => {
+      const b = window.__completionBuffer;
+      return { count: b.count, status: b.status, error: b.error, pending: window.__pendingCompletions.length };
+    }), { count: 1, status: 204, error: '', pending: pendingIndex + 1 });
+    await first.locator('#logout').click(); await first.locator('#login').waitFor({ state: 'visible' }); await login(first, 'second@example.test');
+    const beforeMessage = await first.locator('#message').innerText();
+    await within(first.evaluate(async index => {
+      window.__completionBuffer.release(); await window.__pendingCompletions[index];
+    }, pendingIndex), 'old completion handler ended');
+    assert.equal(await first.evaluate(() => window.__completionBuffer.count), 1);
+    assert.equal(await first.locator('#list li[data-task-id="' + task.id + '"]').count(), 0);
+    assert.doesNotMatch(await first.locator('#list').innerText(), /K08|Speichern/);
+    assert.equal(await first.locator('#message').innerText(), beforeMessage);
+    assert.deepEqual(await first.evaluate(() => window.__completionErrors), []);
+    assert.deepEqual(await accountTasks('second@example.test'), beforeB);
+  } catch (error) { failure = error; }
+  finally {
+    try {
+      await within(first.evaluate(async () => {
+        window.__completionBuffer?.release(); window.__completionBuffer?.restore();
+        const settled = await Promise.allSettled(window.__pendingCompletions || []);
+        const failures = settled.filter(result => result.status === 'rejected').map(result => result.reason);
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1) throw new AggregateError(failures, 'Completion handlers failed during cleanup');
+      }), 'completion cleanup');
+    } catch (error) {
+      if (failure) console.error('Additional completion cleanup failure:', error);
+      else failure = error;
+    }
+    try { await context.close(); }
+    catch (error) { if (failure) console.error('Additional context cleanup failure:', error); else failure = error; }
+  }
+  if (failure) throw failure;
+}
+
+async function testCrossTabAccountBinding(browser) {
+  const beforeA = await accountTasks('first@example.test'), beforeB = await accountTasks('second@example.test');
+  const context = await browser.newContext(), first = await context.newPage();
+  await first.goto(base);
+  await login(first, 'first@example.test');
+  await first.locator('#task [name=title]').fill('Alter Eingangsentwurf');
+  assert.equal(await first.locator('#task [name=project_id]').inputValue(), '');
+  assert.equal(await first.locator('#task [name=label_ids]').evaluate(select => select.selectedOptions.length), 0);
+
+  const second = await context.newPage();
+  await second.goto(base);
+  await second.locator('#workspace').waitFor({ state: 'visible' });
+  await second.locator('#logout').click();
+  await second.locator('#login').waitFor({ state: 'visible' });
+  await login(second, 'second@example.test');
+
+  // A stale tab may neither log out B nor destroy A's hidden draft.
+  const logoutConflict = first.waitForResponse(response => response.url().endsWith('/session') && response.request().method() === 'DELETE');
+  await first.locator('#logout').click();
+  assert.equal((await logoutConflict).status(), 409);
+  await first.locator('#account-conflict').waitFor({ state: 'visible' });
+  assert.equal(await first.locator('#workspace').isVisible(), false);
+  assert.equal(await first.locator('#task [name=title]').inputValue(), 'Alter Eingangsentwurf');
+  assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+  await first.locator('#retry-account').click();
+  await first.locator('#message').filter({ hasText: 'Weiterhin ein anderes Konto angemeldet.' }).waitFor();
+
+  // Explicitly restore A in the other tab; the old draft becomes accessible again.
+  await second.locator('#logout').click();
+  await second.locator('#login').waitFor({ state: 'visible' });
+  await login(second, 'first@example.test');
+  await first.locator('#retry-account').click();
+  await first.locator('#workspace').waitFor({ state: 'visible' });
+  assert.equal(await first.locator('#task [name=title]').inputValue(), 'Alter Eingangsentwurf');
+
+  await second.locator('#logout').click();
+  await second.locator('#login').waitFor({ state: 'visible' });
+  await login(second, 'second@example.test');
+  const postConflict = first.waitForResponse(response => response.url().endsWith('/api/v1/workspace/tasks') && response.request().method() === 'POST');
+  await first.locator('#task button').click();
+  assert.equal((await postConflict).status(), 409);
+  await first.locator('#account-conflict').waitFor({ state: 'visible' });
+  assert.equal(await first.locator('#workspace').isVisible(), false);
+  assert.equal(await first.locator('#task [name=title]').inputValue(), 'Alter Eingangsentwurf');
+  assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+  assert.deepEqual(await accountTasks('first@example.test'), beforeA);
+  assert.deepEqual(await accountTasks('second@example.test'), beforeB);
+  await context.close();
+}
+
+async function testMixedRefreshFailure(browser) {
+  for (const late of ['account', 'unauthorized']) {
+  const context = await browser.newContext(), first = await context.newPage();
+  let release = () => {};
+  try {
+    await first.goto(base);
+    await login(first, 'first@example.test');
+    await first.locator('#task [name=title]').fill('Entwurf bei gemischtem Fehler');
+    const second = await context.newPage();
+    await second.goto(base);
+    await second.locator('#workspace').waitFor({ state: 'visible' });
+    await second.locator('#logout').click();
+    await second.locator('#login').waitFor({ state: 'visible' });
+    await login(second, 'second@example.test');
+
+    let reportBuffered, reportDone, reportError;
+    const buffered = new Promise(resolve => { reportBuffered = resolve; });
+    const done = new Promise((resolve, reject) => { reportDone = resolve; reportError = reject; });
+    const gate = new Promise(resolve => { release = resolve; });
+    await first.route('**/api/v1/workspace/*', async route => {
+      try {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/projects')) {
+          await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test failure"}' });
+        } else if (path.endsWith('/tasks')) {
+          const response = late === 'account' ? await route.fetch() : null;
+          reportBuffered(response ? response.status() : 401);
+          await gate;
+          if (response) await route.fulfill({ response });
+          else await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"authentication required"}' });
+          reportDone();
+        } else {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        }
+      } catch (error) { reportError(error); }
+    });
+    await first.locator('#reload-list').click();
+    await first.locator('#message').filter({ hasText: 'Liste konnte nicht aktualisiert werden.' }).waitFor();
+    assert.equal(await first.locator('#workspace').isVisible(), true);
+    assert.equal(await buffered, late === 'account' ? 409 : 401);
+    release();
+    await done;
+    await first.locator(late === 'account' ? '#account-conflict' : '#identity-recovery').waitFor({ state: 'visible' });
+    assert.equal(await first.locator('#workspace').isVisible(), false);
+    assert.equal(await first.locator('#task [name=title]').inputValue(), 'Entwurf bei gemischtem Fehler');
+    assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+  } finally {
+    release();
+    await context.close();
+  }
+  }
+}
+
+async function testPendingResultAcrossConflict(browser) {
+  for (const failResponse of [true, false]) {
+  const title = failResponse ? 'Alter ausstehender Entwurf' : 'Alter bestätigter Entwurf';
+  const beforeB = await accountTasks('second@example.test');
+  const context = await browser.newContext(), first = await context.newPage();
+  await first.goto(base);
+  await login(first, 'first@example.test');
+  await first.evaluate(fail => {
+    const original = window.fetch.bind(window), form = document.querySelector('#task'), handler = form.onsubmit;
+    form.onsubmit = function (event) { window.__pendingSubmit = handler.call(this, event); return window.__pendingSubmit; };
+    let armed = true;
+    const gate = new Promise(resolve => { window.__releaseUnclear = resolve; });
+    window.fetch = async (...args) => {
+      if (armed && String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'POST') {
+        armed = false;
+        const response = await original(...args);
+        if (!response.ok) throw new Error('POST not accepted');
+        const bytes = await response.arrayBuffer(); window.__unclearBuffered = true;
+        await gate;
+        if (fail) throw new Error('test lost old account POST response');
+        return new Response(bytes, { status: response.status, headers: response.headers });
+      }
+      return original(...args);
+    };
+  }, failResponse);
+  await first.locator('#task [name=title]').fill(title);
+  await first.locator('#task button').click();
+  await first.waitForFunction(() => window.__unclearBuffered === true);
+  const second = await context.newPage();
+  await second.goto(base);
+  await second.locator('#workspace').waitFor({ state: 'visible' });
+  await second.locator('#logout').click();
+  await second.locator('#login').waitFor({ state: 'visible' });
+  await login(second, 'second@example.test');
+  await first.locator('#reload-list').click();
+  await first.locator('#account-conflict').waitFor({ state: 'visible' });
+  await first.evaluate(async () => { window.__releaseUnclear(); await window.__pendingSubmit; });
+  const status = failResponse ? /Speicherstatus unklar/ : /Gespeichert; Kontoansicht prüfen/;
+  assert.match(await first.locator('#task .form-status').innerText(), status);
+  await second.locator('#logout').click();
+  await second.locator('#login').waitFor({ state: 'visible' });
+  await login(second, 'first@example.test');
+  await first.locator('#retry-account').click();
+  await first.locator('#workspace').waitFor({ state: 'visible' });
+  assert.equal(await first.locator('#task [name=title]').inputValue(), title);
+  assert.match(await first.locator('#task .form-status').innerText(), status);
+  assert.equal((await accountTasks('first@example.test')).filter(task => task.title === title).length, 1);
+  assert.deepEqual(await accountTasks('second@example.test'), beforeB);
+  await context.close();
+  }
+}
+
+async function testDelayedSessionHeaders(browser) {
+  for (const kind of ['logout', 'unauthorized']) {
+    const context = await browser.newContext(), first = await context.newPage();
+    let release = () => {};
+    try {
+      await first.goto(base);
+      await login(first, 'first@example.test');
+      const identity = await first.evaluate(async () => (await (await fetch('/api/v1/me')).json()).id);
+      if (kind === 'unauthorized') {
+        const token = (await context.cookies(base)).find(cookie => cookie.name === 'app_session').value;
+        const revoke = await fetch(base + '/session', { method: 'DELETE', headers: { Cookie: 'app_session=' + token, 'X-Workspace-Account': identity } });
+        assert.equal(revoke.status, 204);
+      }
+      let reportBuffered, reportDone, reportError;
+      const buffered = new Promise(resolve => { reportBuffered = resolve; });
+      const done = new Promise((resolve, reject) => { reportDone = resolve; reportError = reject; });
+      const gate = new Promise(resolve => { release = resolve; });
+      let armed = true;
+      const pattern = kind === 'logout' ? '**/session' : '**/api/v1/me';
+      await first.route(pattern, async route => {
+        const matches = kind === 'logout' ? route.request().method() === 'DELETE' : route.request().method() === 'GET';
+        if (!armed || !matches) { await route.continue(); return; }
+        armed = false;
+        try {
+          const response = await route.fetch();
+          reportBuffered({ status: response.status(), setCookie: response.headers()['set-cookie'] || '' });
+          await gate;
+          await route.fulfill({ response });
+          reportDone();
+        } catch (error) { reportError(error); }
+      });
+      if (kind === 'logout') {
+        await first.locator('#logout').click();
+      } else {
+        await first.evaluate(() => {
+          window.__late401Done = false;
+          fetch('/api/v1/me').then(response => { window.__late401Status = response.status; window.__late401Done = true; });
+        });
+      }
+      const old = await buffered;
+      assert.equal(old.status, kind === 'logout' ? 204 : 401);
+      assert.equal(old.setCookie, '');
+      const second = await context.newPage();
+      await second.goto(base);
+      await login(second, 'second@example.test');
+      release();
+      await done;
+      if (kind === 'logout') await first.locator('#login').waitFor({ state: 'visible' });
+      else { await first.waitForFunction(() => window.__late401Done === true); assert.equal(await first.evaluate(() => window.__late401Status), 401); }
+      assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+    } finally {
+      release();
+      await context.close();
+    }
+  }
+}
+
+async function testUncertainLogin(browser) {
+  for (const failure of ['body', 'network']) {
+    const context = await browser.newContext(), first = await context.newPage();
+    let loginPosts = 0;
+    first.on('request', request => { if (request.url().endsWith('/session') && request.method() === 'POST') loginPosts++; });
+    const firstMe = first.waitForResponse(response => response.url().endsWith('/api/v1/me'));
+    await first.goto(base);
+    assert.equal((await firstMe).status(), 401);
+    if (failure === 'body') {
+      await first.route('**/session', async route => {
+        if (route.request().method() !== 'POST') { await route.continue(); return; }
+        // Node fetch has no browser cookie jar; deliver the real Set-Cookie with a corrupt body.
+        const response = await fetch(base + '/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: route.request().postData() });
+        assert.equal(response.status, 200);
+        assert.ok(response.headers.get('set-cookie'));
+        await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: '{' });
+      });
+    } else {
+      await first.evaluate(() => {
+        const original = window.fetch.bind(window);
+        window.fetch = async (...args) => {
+          const response = await original(...args);
+          if (String(args[0]) === '/session' && args[1]?.method === 'POST') {
+            await response.arrayBuffer(); throw new Error('test lost response');
+          }
+          return response;
+        };
+      });
+    }
+    await first.locator('#login [name=email]').fill('first@example.test');
+    await first.locator('#login [name=password]').fill(password);
+    await first.locator('#login button').click();
+    await first.locator('#uncertain-login').waitFor({ state: 'visible' });
+    assert.equal(await first.locator('#login [name=password]').inputValue(), '');
+    assert.equal(await first.locator('#workspace').isVisible(), false);
+    assert.equal(await first.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'first@example.test');
+
+    const second = await context.newPage();
+    await second.goto(base);
+    await second.locator('#workspace').waitFor({ state: 'visible' });
+    await second.locator('#logout').click();
+    await second.locator('#login').waitFor({ state: 'visible' });
+    await login(second, 'second@example.test');
+    await first.locator('#check-uncertain').click();
+    await first.locator('#message').filter({ hasText: 'Keine Sitzung für das angegebene Konto.' }).waitFor();
+    assert.equal(await first.locator('#workspace').isVisible(), false);
+    assert.equal(loginPosts, 1);
+
+    await second.locator('#logout').click();
+    await second.locator('#login').waitFor({ state: 'visible' });
+    await login(second, 'first@example.test');
+    await first.locator('#check-uncertain').click();
+    await first.locator('#workspace').waitFor({ state: 'visible' });
+    assert.equal(loginPosts, 1);
+    await context.close();
+  }
+}
+
+async function testDelayedLoginHeaders(browser) {
+  const beforeA = await accountTasks('first@example.test'), beforeB = await accountTasks('second@example.test');
+  const context = await browser.newContext(), first = await context.newPage(), second = await context.newPage();
+  let release = () => {};
+  try {
+    await first.goto(base);
+    await second.goto(base);
+    let reportBuffered, reportDone, reportError;
+    const buffered = new Promise(resolve => { reportBuffered = resolve; });
+    const done = new Promise((resolve, reject) => { reportDone = resolve; reportError = reject; });
+    const gate = new Promise(resolve => { release = resolve; });
+    await first.route('**/session', async route => {
+      if (route.request().method() !== 'POST') { await route.continue(); return; }
+      try {
+        // Keep the successful upstream response outside the browser until the gate opens.
+        const response = await fetch(base + '/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: route.request().postData() });
+        const headers = Object.fromEntries(response.headers), body = await response.text();
+        reportBuffered({ status: response.status, cookie: !!headers['set-cookie'] });
+        await gate;
+        await route.fulfill({ status: response.status, headers, body });
+        reportDone();
+      } catch (error) { reportError(error); }
+    });
+    await first.locator('#login [name=email]').fill('first@example.test');
+    await first.locator('#login [name=password]').fill(password);
+    await first.locator('#login button').click();
+    assert.deepEqual(await buffered, { status: 200, cookie: true });
+    assert.equal((await context.cookies(base)).filter(cookie => cookie.name === 'app_session').length, 0);
+    await login(second, 'second@example.test');
+    await second.locator('#task [name=title]').fill('B Entwurf bei spätem A-Login');
+    assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+    release();
+    await done;
+    await first.locator('#workspace').waitFor({ state: 'visible' });
+    assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'first@example.test');
+    const conflict = second.waitForResponse(response => response.url().endsWith('/api/v1/workspace/tasks') && response.request().method() === 'POST');
+    await second.locator('#task button').click();
+    assert.equal((await conflict).status(), 409);
+    await second.locator('#account-conflict').waitFor({ state: 'visible' });
+    assert.equal(await second.locator('#task [name=title]').inputValue(), 'B Entwurf bei spätem A-Login');
+    assert.deepEqual(await accountTasks('first@example.test'), beforeA);
+    assert.deepEqual(await accountTasks('second@example.test'), beforeB);
+  } finally {
+    release();
+    await context.close();
+  }
+}
+
+async function testLoginRecovery(browser) {
+  for (const failedEndpoint of ['identity', 'workspace']) {
+    for (const action of ['retry', 'logout']) {
+      const context = await browser.newContext(), page = await context.newPage();
+      let loginPosts = 0;
+      page.on('request', request => { if (request.url().endsWith('/session') && request.method() === 'POST') loginPosts++; });
+      const firstMe = page.waitForResponse(response => response.url().endsWith('/api/v1/me'));
+      await page.goto(base);
+      assert.equal((await firstMe).status(), 401);
+      const endpoint = failedEndpoint === 'identity' ? '**/api/v1/me' : '**/api/v1/workspace/tasks';
+      await page.route(endpoint, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test failure"}' }), { times: 1 });
+      await page.locator('#login [name=email]').fill('first@example.test');
+      await page.locator('#login [name=password]').fill(password);
+      await page.locator('#login button').click();
+      await page.locator('#identity-recovery').waitFor({ state: 'visible' });
+      const expectedMessage = failedEndpoint === 'identity' ? 'Sitzung möglicherweise aktiv' : 'Angemeldet; Liste konnte nicht geladen werden';
+      await page.locator('#message').filter({ hasText: expectedMessage }).waitFor();
+      assert.equal(await page.locator('#login').isVisible(), false);
+      assert.equal(await page.locator('#workspace').isVisible(), false);
+      assert.equal(loginPosts, 1);
+      if (action === 'retry') {
+        await page.locator('#retry-identity').click();
+        await page.locator('#workspace').waitFor({ state: 'visible' });
+        assert.equal(loginPosts, 1);
+        await page.locator('#logout').click();
+      } else {
+        await page.locator('#logout-recovery').click();
+      }
+      await page.locator('#login').waitFor({ state: 'visible' });
+      assert.equal(loginPosts, 1);
+      await context.close();
+    }
+  }
+}
+
+(async () => {
+  // Reserve an ephemeral loopback port, also reused after the server restart.
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '127.0.0.1', resolve));
+  port = probe.address().port;
+  base = 'http://127.0.0.1:' + port;
+  await new Promise(resolve => probe.close(resolve));
+  await start();
+
+  let r = await fetch(base + '/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Setup-Token': token },
+    body: JSON.stringify({ email: 'first@example.test', password }),
+  });
+  assert.equal(r.status, 201);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  r = await fetch(base + '/api/v1/accounts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ email: 'second@example.test', password }),
+  });
+  assert.equal(r.status, 201);
+
+  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  console.log('Browser:', browser.version());
+  await testLoginRecovery(browser);
+
+  // Hold the actual automatic identity check from page startup for account A.
+  const initialContext = await browser.newContext();
+  await initialContext.addCookies([{ name: 'app_session', value: cookie.slice('app_session='.length), domain: '127.0.0.1', path: '/' }]);
+  const initialPage = await initialContext.newPage();
+  await initialPage.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    let armed = true;
+    const gate = new Promise(resolve => { window.__releaseInitialMe = resolve; });
+    window.fetch = async (...args) => {
+      if (armed && String(args[0]) === '/api/v1/me') {
+        armed = false;
+        const response = await original(...args), bytes = await response.arrayBuffer();
+        window.__initialEmail = JSON.parse(new TextDecoder().decode(bytes)).email;
+        window.__initialMeBuffered = true;
+        await gate;
+        const buffered = new Response(bytes, { status: response.status, headers: response.headers });
+        const json = buffered.json.bind(buffered);
+        buffered.json = async () => {
+          const result = await json();
+          // The app's promise continuations run before this event-loop fence.
+          setTimeout(() => { window.__initialMeHandled = true; }, 0);
+          return result;
+        };
+        return buffered;
+      }
+      return original(...args);
+    };
+  });
+  await initialPage.goto(base);
+  await initialPage.waitForFunction(() => window.__initialMeBuffered === true);
+  assert.equal(await initialPage.evaluate(() => window.__initialEmail), 'first@example.test');
+  await login(initialPage, 'second@example.test');
+  await initialPage.evaluate(() => {
+    const original = window.refresh;
+    window.__lateRefreshes = 0;
+    window.refresh = (...args) => { window.__lateRefreshes++; return original(...args); };
+    window.__releaseInitialMe();
+  });
+  await initialPage.waitForFunction(() => window.__initialMeHandled === true);
+  assert.equal(await initialPage.evaluate(() => window.__lateRefreshes), 0);
+  assert.equal(await initialPage.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+  await initialContext.close();
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const initialMe = page.waitForResponse(response => response.url().endsWith('/api/v1/me'));
+  await page.goto(base);
+  assert.equal((await initialMe).status(), 401);
+
+  // A stale identity check for A is buffered while B logs in. A second submit
+  // must not issue another session request, even if dispatched programmatically.
+  await context.addCookies([{ name: 'app_session', value: cookie.slice('app_session='.length), domain: '127.0.0.1', path: '/' }]);
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    let holdMe = true, holdLogin = true;
+    const meGate = new Promise(resolve => { window.__releaseStaleMe = resolve; });
+    const loginGate = new Promise(resolve => { window.__releaseLogin = resolve; });
+    window.__loginPosts = 0;
+    window.fetch = async (...args) => {
+      const path = String(args[0]), method = args[1]?.method || 'GET';
+      if (path === '/api/v1/me' && holdMe) {
+        holdMe = false;
+        const response = await original(...args), bytes = await response.arrayBuffer();
+        window.__staleEmail = JSON.parse(new TextDecoder().decode(bytes)).email;
+        window.__staleMeBuffered = true;
+        await meGate;
+        return new Response(bytes, { status: response.status, headers: response.headers });
+      }
+      if (path === '/session' && method === 'POST') {
+        window.__loginPosts++;
+        if (holdLogin) {
+          holdLogin = false;
+          const response = await original(...args), bytes = await response.arrayBuffer();
+          window.__loginBuffered = true;
+          await loginGate;
+          return new Response(bytes, { status: response.status, headers: response.headers });
+        }
+      }
+      return original(...args);
+    };
+    window.__staleLoginDone = false;
+    window.loggedIn().then(
+      () => { window.__staleLoginDone = true; },
+      error => { window.__staleLoginError = String(error); window.__staleLoginDone = true; },
+    );
+  });
+  await page.waitForFunction(() => window.__staleMeBuffered === true);
+  assert.equal(await page.evaluate(() => window.__staleEmail), 'first@example.test');
+  await page.locator('#login [name=email]').fill('second@example.test');
+  await page.locator('#login [name=password]').fill(password);
+  await page.locator('#login button').click();
+  await page.waitForFunction(() => window.__loginBuffered === true);
+  assert.equal(await page.locator('#login button').isDisabled(), true);
+  await page.locator('#login [name=email]').fill('first@example.test');
+  await page.locator('#login').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(await page.evaluate(() => window.__loginPosts), 1);
+  await page.evaluate(() => window.__releaseLogin());
+  await page.locator('#workspace').waitFor({ state: 'visible' });
+  await page.evaluate(() => window.__releaseStaleMe());
+  await page.waitForFunction(() => window.__staleLoginDone === true);
+  assert.equal(await page.evaluate(() => window.__staleLoginError || ''), '');
+  assert.equal(await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
+  assert.equal(await page.locator('#list li').count(), 0);
+  await page.locator('#logout').click();
+  await page.locator('#login').waitFor({ state: 'visible' });
+  await login(page, 'first@example.test');
+
+  await page.locator('#project [name=name]').fill('Studium');
+  await page.locator('#project button').click();
+  await page.locator('#section [name=project_id] option').getByText('Studium').waitFor({ state: 'attached' });
+  await page.locator('#section [name=project_id]').selectOption({ label: 'Studium' });
+  await page.locator('#section [name=name]').fill('GNSS');
+  await page.locator('#section button').click();
+  await page.locator('#task [name=project_id]').selectOption({ label: 'Studium' });
+  await page.locator('#task [name=section_id] option').getByText('GNSS').waitFor({ state: 'attached' });
+  await page.locator('#task [name=section_id]').selectOption({ label: 'GNSS' });
+  await page.locator('#label [name=name]').fill('Lernen');
+  await page.locator('#label button').click();
+  await page.locator('#task [name=label_ids] option').getByText('Lernen').waitFor({ state: 'attached' });
+  await page.locator('#label [name=name]').fill('Prüfung');
+  await page.locator('#label button').click();
+  await page.locator('#task [name=label_ids] option').getByText('Prüfung').waitFor({ state: 'attached' });
+  await page.locator('#task [name=label_ids]').selectOption([{ label: 'Lernen' }, { label: 'Prüfung' }]);
+  await page.locator('#label [name=name]').fill('Zusätzlich');
+  await page.locator('#label button').click();
+  await page.locator('#task [name=label_ids] option').getByText('Zusätzlich').waitFor({ state: 'attached' });
+  assert.deepEqual(await page.locator('#task [name=label_ids]').evaluate(select => Array.from(select.selectedOptions, o => o.textContent).sort()), ['Lernen', 'Prüfung']);
+  await page.locator('#label [name=name]').fill('Lernen');
+  await page.locator('#label button').click();
+  await page.locator('#label .form-status').filter({ hasText: 'Nicht gespeichert (HTTP 409).' }).waitFor();
+  assert.equal(await page.locator('#workspace').isVisible(), true);
+  assert.equal(await page.locator('#account-conflict').isVisible(), false);
+  await page.locator('#task [name=title]').fill('Ex2');
+  await page.locator('#task [name=note]').fill('Notiz A');
+  await page.locator('#task [name=link]').fill('https://example.test/a');
+  await page.locator('#task [name=priority]').selectOption('2');
+  await page.locator('#task button').click();
+  await page.locator('#list').getByText('Studium / GNSS: Ex2', { exact: false }).waitFor();
+  const createdTask = (await workspaceTasks(page)).find(t => t.title === 'Ex2');
+  assert.equal(createdTask.label_ids.length, 2);
+  await page.waitForFunction(() => !document.querySelector('#task button').disabled);
+
+  // A processed POST is held before its response reaches the form handler.
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    let armed = true;
+    const gate = new Promise(resolve => { window.__releaseTaskPost = resolve; });
+    window.__taskPosts = 0;
+    window.fetch = async (...args) => {
+      if (String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'POST') {
+        window.__taskPosts++;
+        if (armed) {
+          armed = false;
+          const response = await original(...args), bytes = await response.arrayBuffer();
+          window.__taskPostBuffered = true;
+          await gate;
+          return new Response(bytes, { status: response.status, headers: response.headers });
+        }
+      }
+      return original(...args);
+    };
+  });
+  await page.locator('#task [name=title]').fill('Erste Aufgabe');
+  await page.locator('#task [name=note]').fill('Gespeicherte Notiz');
+  await page.locator('#task [name=link]').fill('https://example.test/erste');
+  await page.locator('#task button').click();
+  await page.waitForFunction(() => window.__taskPostBuffered === true);
+  assert.equal(await page.locator('#task button').isDisabled(), true);
+  await page.locator('#task').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(await page.evaluate(() => window.__taskPosts), 1);
+  await page.locator('#task [name=title]').fill('Nächster Entwurf');
+  await page.locator('#task [name=note]').fill('Neue Notiz');
+  await page.locator('#task [name=link]').fill('https://example.test/neu');
+  await page.locator('#task').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(await page.evaluate(() => window.__taskPosts), 1);
+  await page.evaluate(() => window.__releaseTaskPost());
+  // Task titles also occur in the parent selector; require the rendered list,
+  // not an option or an arbitrary first match elsewhere on the page.
+  await page.locator('#list').getByText('Erste Aufgabe', { exact: false }).waitFor();
+  assert.equal(await page.locator('#task [name=parent_id] option').filter({ hasText: /^Erste Aufgabe$/ }).count(), 1);
+  await page.waitForFunction(() => !document.querySelector('#task button').disabled);
+  assert.equal(await page.locator('#task [name=title]').inputValue(), 'Nächster Entwurf');
+  assert.equal(await page.locator('#task [name=note]').inputValue(), 'Neue Notiz');
+  assert.equal(await page.locator('#task [name=link]').inputValue(), 'https://example.test/neu');
+  const savedCount = (await workspaceTasks(page)).filter(t => t.title === 'Erste Aufgabe').length;
+  assert.equal(savedCount, 1);
+
+  await page.reload();
+  await page.locator('#list').getByText('Notiz A', { exact: false }).waitFor();
+  assert.match(await page.locator('#list').innerText(), /Lernen/);
+  assert.match(await page.locator('#list').innerText(), /https:\/\/example\.test\/a/);
+  assert.match(await page.locator('#list').innerText(), /Priorität: 2/);
+
+  // Older refreshes, whether successful or failed, cannot overwrite newer UI.
+  for (const failOld of [false, true]) {
+    await bufferOldRefresh(page, failOld);
+    const title = failOld ? 'Neu trotz altem Fehler' : 'Neu trotz alter Liste';
+    await page.locator('#task [name=title]').fill(title);
+    await page.locator('#task button').click();
+    await page.locator('#list').getByText(title, { exact: false }).waitFor();
+    await page.waitForFunction(() => !document.querySelector('#task button').disabled);
+    await page.evaluate(() => window.__releaseSameAccountRefresh());
+    await page.waitForFunction(() => window.__sameAccountDone === true);
+    assert.equal(await page.evaluate(() => window.__sameAccountError), '');
+    assert.equal(await page.evaluate(() => window.__sameAccountResult), false);
+    assert.match(await page.locator('#list').innerText(), new RegExp(title));
+    assert.equal(await page.locator('#message').innerText(), 'Gespeichert.');
+  }
+
+  // A confirmed POST with a failed refresh is still reported as saved.
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    let failNext = false;
+    window.__restoreRefreshFailure = () => { window.fetch = original; };
+    window.fetch = async (...args) => {
+      if (String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'POST') {
+        const response = await original(...args);
+        failNext = response.ok;
+        return response;
+      }
+      if (String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'GET' && failNext) {
+        failNext = false;
+        throw new Error('test refresh failure');
+      }
+      return original(...args);
+    };
+  });
+  await page.locator('#task [name=title]').fill('Erfolgreich trotz Fehler');
+  await page.locator('#task button').click();
+  await page.locator('#task .form-status').filter({ hasText: 'Gespeichert; Liste konnte nicht aktualisiert werden.' }).waitFor();
+  const confirmed = (await workspaceTasks(page)).filter(t => t.title === 'Erfolgreich trotz Fehler').length;
+  assert.equal(confirmed, 1);
+  await page.waitForFunction(() => !document.querySelector('#task button').disabled);
+  await page.evaluate(() => window.__restoreRefreshFailure());
+
+  // Losing the POST response must not cause an automatic retry or false success.
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    let armed = true;
+    const gate = new Promise(resolve => { window.__releaseAmbiguous = resolve; });
+    window.__ambiguousPosts = 0;
+    window.fetch = async (...args) => {
+      if (String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'POST') {
+        window.__ambiguousPosts++;
+        if (armed) {
+          armed = false;
+          const response = await original(...args);
+          if (!response.ok) throw new Error('POST was not accepted');
+          await response.arrayBuffer(); window.__ambiguousBuffered = true;
+          await gate;
+          throw new Error('test lost POST response');
+        }
+      }
+      return original(...args);
+    };
+  });
+  await page.locator('#task [name=title]').fill('Unklare Antwort');
+  await page.locator('#task button').click();
+  await page.waitForFunction(() => window.__ambiguousBuffered === true);
+  await page.locator('#label [name=name]').fill('Überlappend');
+  await page.locator('#label button').click();
+  await page.locator('#label .form-status').filter({ hasText: 'Gespeichert.' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('#label button').disabled);
+  await page.evaluate(() => window.__releaseAmbiguous());
+  await page.locator('#task .form-status').filter({ hasText: 'Speicherstatus unklar. Bitte die Liste prüfen, bevor du erneut speicherst.' }).waitFor();
+  assert.equal(await page.evaluate(() => window.__ambiguousPosts), 1);
+  assert.equal(await page.locator('#task [name=title]').inputValue(), 'Unklare Antwort');
+  const ambiguous = (await workspaceTasks(page)).filter(t => t.title === 'Unklare Antwort').length;
+  assert.equal(ambiguous, 1);
+  await page.locator('#reload-list').click();
+  await page.getByText('Liste aktualisiert.', { exact: true }).waitFor();
+  assert.match(await page.locator('#task .form-status').innerText(), /Speicherstatus unklar/);
+  assert.equal(await page.locator('#task [name=title]').inputValue(), 'Unklare Antwort');
+  await stop();
+  await start();
+  await page.reload();
+  await page.locator('#list').getByText('Studium / GNSS: Ex2', { exact: false }).waitFor();
+  await page.locator('#task [name=project_id]').selectOption('');
+  await page.locator('#task [name=title]').fill('Inbox A');
+  await page.locator('#task button').click();
+  await page.locator('#list').getByText('Eingang: Inbox A', { exact: false }).waitFor();
+
+  // Buffer a real response from A until B has logged in and saved a task.
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    let armed = true;
+    const gate = new Promise(resolve => { window.__releaseOld = resolve; });
+    window.fetch = async (...args) => {
+      if (armed && String(args[0]).endsWith('/api/v1/workspace/tasks') &&
+          (!args[1] || args[1].method === 'GET')) {
+        armed = false;
+        const response = await original(...args);
+        if (!response.ok) throw new Error('old fetch failed');
+        const bytes = await response.arrayBuffer();
+        window.__bufferedOld = true;
+        await gate;
+        return new Response(bytes, { status: response.status, headers: response.headers });
+      }
+      return original(...args);
+    };
+    window.__oldDone = false;
+    window.refresh().then(
+      () => { window.__oldDone = true; },
+      error => { window.__oldError = String(error); window.__oldDone = true; },
+    );
+  });
+  await page.waitForFunction(() => window.__bufferedOld === true);
+  // Keep A's POST pending across logout and B's own pending POST.
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window), form = document.querySelector('#task');
+    const handler = form.onsubmit;
+    window.__submissionPromises = [];
+    form.onsubmit = function (event) {
+      const pending = handler.call(this, event);
+      window.__submissionPromises.push(pending);
+      return pending;
+    };
+    let index = 0;
+    const gates = [new Promise(resolve => { window.__releasePostA = resolve; }), new Promise(resolve => { window.__releasePostB = resolve; })];
+    window.fetch = async (...args) => {
+      if (String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'POST' && index < 2) {
+        const current = index++;
+        const response = await original(...args), bytes = await response.arrayBuffer();
+        window[current === 0 ? '__postABuffered' : '__postBBuffered'] = true;
+        await gates[current];
+        return new Response(bytes, { status: response.status, headers: response.headers });
+      }
+      return original(...args);
+    };
+  });
+  await page.locator('#task [name=title]').fill('A während Logout');
+  await page.locator('#task button').click();
+  await page.waitForFunction(() => window.__postABuffered === true);
+  await page.locator('#task [name=note]').fill('privater Entwurf');
+
+  // The server processes logout, but the response is lost in transit.
+  await page.route('**/session', async route => {
+    if (route.request().method() === 'DELETE') {
+      await route.fetch();
+      await route.abort('failed');
+    } else {
+      await route.continue();
+    }
+  }, { times: 1 });
+  await page.locator('#logout').click();
+  await page.locator('#retry-logout').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#login').isVisible(), false);
+  assert.equal(await page.locator('#workspace').isVisible(), false);
+  assert.equal(await page.locator('#task [name=note]').inputValue(), 'privater Entwurf');
+  await page.locator('#retry-logout').click();
+  await page.locator('#login').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#task [name=note]').inputValue(), '');
+  assert.equal(await page.locator('#task [name=label_ids] option').count(), 0);
+  await login(page, 'second@example.test');
+  assert.equal(await page.locator('#task [name=note]').inputValue(), '');
+  assert.equal(await page.locator('#task [name=priority] option').count(), 4);
+  await page.locator('#task [name=title]').fill('Inbox B');
+  await page.locator('#task button').click();
+  await page.waitForFunction(() => window.__postBBuffered === true);
+  await page.locator('#task [name=title]').fill('B neuer Entwurf');
+  await page.locator('#task [name=note]').fill('B neue Notiz');
+  await page.evaluate(async () => { window.__releasePostA(); await window.__submissionPromises[0]; });
+  assert.equal(await page.locator('#task button').isDisabled(), true);
+  assert.equal(await page.locator('#task [name=title]').inputValue(), 'B neuer Entwurf');
+  await page.evaluate(async () => { window.__releasePostB(); await window.__submissionPromises[1]; });
+  await page.locator('#list').getByText('Eingang: Inbox B', { exact: false }).waitFor();
+  assert.equal(await page.locator('#task [name=title]').inputValue(), 'B neuer Entwurf');
+  assert.equal(await page.locator('#task [name=note]').inputValue(), 'B neue Notiz');
+  await page.evaluate(() => window.__releaseOld());
+  await page.waitForFunction(() => window.__oldDone === true);
+  assert.equal(await page.evaluate(() => window.__oldError || ''), '');
+  assert.equal(await page.locator('#list li').count(), 1);
+  assert.equal(await page.locator('#task [name=label_ids] option').count(), 0);
+  assert.doesNotMatch(await page.locator('#list').innerText(), /Ex2|Inbox A/);
+
+  // This checks URL confidentiality, not whether the app works without JS.
+  const nojs = await browser.newContext({ javaScriptEnabled: false });
+  const nojsPage = await nojs.newPage();
+  await nojsPage.goto(base);
+  await nojsPage.locator('#login [name=email]').fill('first@example.test');
+  await nojsPage.locator('#login [name=password]').fill(password);
+  await nojsPage.locator('#login button').click();
+  assert.equal(new URL(nojsPage.url()).pathname, '/session');
+  assert.equal(new URL(nojsPage.url()).search, '');
+  await nojs.close();
+  await context.close();
+  await testCrossTabAccountBinding(browser);
+  await testMixedRefreshFailure(browser);
+  await testPendingResultAcrossConflict(browser);
+  await testUncertainLogin(browser);
+  await testDelayedSessionHeaders(browser);
+  await testDelayedLoginHeaders(browser);
+  await testSubtasks(browser);
+  await testCompletionAccountSwitch(browser);
+  console.log('PASS: K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+}).finally(async () => {
+  try {
+    if (browser) await browser.close();
+  } finally {
+    await stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
