@@ -25,6 +25,8 @@ var workspaceHTML = `<!doctype html>
 .task-creation{order:-3;margin:0 0 12px}.task-creation>summary{background:#585bd1;color:#fff;border-color:#585bd1;width:max-content;padding:12px 18px}.task-creation>summary::before{color:#fff}.creation:not(.task-creation){margin-top:8px}.empty-state{color:#788197;text-align:center;padding:2rem!important}.task-info{font-weight:550}.task-plan{display:inline-block;margin-top:8px}#reload-list{font-size:.8rem;border:0;background:transparent;margin-bottom:-36px;z-index:1}#list>li{overflow-wrap:anywhere}@media(max-width:650px){#reload-list{margin:0 0 6px} .task-creation>summary{width:100%} #list>li[data-depth="1"]{margin-left:12px!important}#list>li[data-depth]:not([data-depth="0"]){border-left:3px solid #c3c6ef}}
 .planning-gap{display:block;color:#95560a;font-size:.86rem;font-weight:600;margin-top:.4rem}.planning-gap:empty{display:none}
 #replan{border-top:1px solid #e3e6ef;margin:1rem 0}#unresolved article{padding:.8rem;background:#fff7e8;border-radius:10px;margin-bottom:.6rem}#unresolved button,#week-list button{font-size:.84rem;margin:.25rem;padding:.4rem .65rem}
+#week-total{font-weight:650;color:#4144a0;background:#f0f1ff;padding:1rem;border-radius:12px}
+#week-list{padding:0;list-style:none}#week-list li{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;border-bottom:1px solid #e8eaf1;padding:.75rem 0;overflow-wrap:anywhere}
 </style></head>
 <body><h1>Aufgaben</h1><p>Lokaler Entwicklungsstand – noch nicht offlinefähig.</p><p id="message" role="status"></p><button id="retry-logout" hidden>Abmeldung erneut versuchen</button>
 <section id="uncertain-login" hidden><p>Die Anmeldeantwort ist unklar. Prüfe ausdrücklich, ob eine Sitzung für das angegebene Konto besteht; es wird nicht erneut angemeldet oder abgemeldet.</p><button id="check-uncertain">Sitzung prüfen</button><button id="back-to-login">Zur Anmeldung</button></section>
@@ -36,7 +38,7 @@ var workspaceHTML = `<!doctype html>
 <details class="creation"><summary>Abschnitt anlegen</summary><form id="section"><h2>Abschnitt anlegen</h2><label>Projekt <select name="project_id" required></select></label><label>Name <input name="name" required maxlength="500"></label><button>Abschnitt speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation"><summary>Label anlegen</summary><form id="label"><h2>Label anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Label speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation task-creation"><summary>Aufgabe hinzufügen</summary><form id="task"><h2>Aufgabe anlegen</h2><label>Titel <input name="title" required maxlength="500" placeholder="Was steht an?"></label><details class="advanced"><summary>Weitere Details</summary><label>Übergeordnete Aufgabe <select name="parent_id"></select></label><p>Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p><label>Projekt oder Eingang <select name="project_id"></select></label><label>Abschnitt <select name="section_id"></select></label><label>Notiz <textarea name="note" maxlength="8000"></textarea></label><label>Link (http/https) <input name="link" type="url" maxlength="2000"></label><label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label><label>Labels <select name="label_ids" multiple></select></label>` + planningFields + `</details><button>Aufgabe speichern</button><p class="form-status" role="status"></p></form></details>
-<form id="plan-editor" method="post" hidden><h2 id="plan-heading">Planung bearbeiten</h2><fieldset>` + planningFields + `<button type="submit">Planung speichern</button> <button id="cancel-plan" type="button">Schließen</button></fieldset><p class="form-status" role="status"></p></form><h2>Aufgaben</h2><nav class="view-controls" aria-label="Aufgabenansicht"><label>Projektansicht <select id="workspace-project"><option value="*">Alle Aufgaben</option></select></label><button id="view-list" type="button" aria-pressed="false">Liste</button> <button id="view-board" type="button" aria-pressed="false">Board</button> <button id="view-today" type="button" aria-pressed="true">Heute</button> <button id="view-upcoming" type="button" aria-pressed="false">Kommende Tage</button> <button id="view-calendar" type="button" aria-pressed="false">Kalender</button></nav>` + calendarHTML + `<p>Im Projektboard verschiebt das Abschnittsmenü eine Hauptaufgabe mit allen Kindern gemeinsam. Einzelne Kinder bleiben unabhängig erledigbar.</p><section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section><section id="board" aria-label="Projektboard" hidden></section></main><script>
+<form id="plan-editor" method="post" hidden><h2 id="plan-heading">Planung bearbeiten</h2><fieldset>` + planningFields + `<button type="submit">Planung speichern</button> <button id="cancel-plan" type="button">Schließen</button></fieldset><p class="form-status" role="status"></p></form><h2>Aufgaben</h2><nav class="view-controls" aria-label="Aufgabenansicht"><label>Projektansicht <select id="workspace-project"><option value="*">Alle Aufgaben</option></select></label><button id="view-list" type="button" aria-pressed="false">Liste</button> <button id="view-board" type="button" aria-pressed="false">Board</button> <button id="view-today" type="button" aria-pressed="true">Heute</button> <button id="view-upcoming" type="button" aria-pressed="false">Kommende Tage</button> <button id="view-calendar" type="button" aria-pressed="false">Kalender</button> <button type="button" id="view-week" aria-pressed="false">Woche</button></nav>` + calendarHTML + `<p>Im Projektboard verschiebt das Abschnittsmenü eine Hauptaufgabe mit allen Kindern gemeinsam. Einzelne Kinder bleiben unabhängig erledigbar.</p><section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section><section id="board" aria-label="Projektboard" hidden></section></main><script>
 const el = id => document.getElementById(id), message = el('message');
 const kinds = ['project','section','label','task'];
 const activeForms = new WeakMap(), revisions = new WeakMap();
@@ -232,8 +234,8 @@ function renderTasks() {
   }
   updateGaps(ordered,effort);
   renderCalendar(ordered);
-  el('list-view').hidden=viewMode==='board' || viewMode==='calendar'; el('board').hidden=viewMode!=='board';
-  for(const mode of ['list','board','today','upcoming','calendar']) el('view-'+mode).setAttribute('aria-pressed',String(viewMode===mode));
+  el('list-view').hidden=viewMode==='board' || ['calendar','week'].includes(viewMode); el('board').hidden=viewMode!=='board';
+  for(const mode of ['list','board','today','upcoming','calendar','week']) el('view-'+mode).setAttribute('aria-pressed',String(viewMode===mode));
   if(focused) {
     const container=focusBoard?el('board'):el('list');
     const row=Array.from(container.querySelectorAll('[data-task-id]')).find(li=>li.dataset.taskId===focused);
@@ -397,7 +399,7 @@ function clearPrivate() {
   el('list').replaceChildren(); el('board').replaceChildren();
   options(el('workspace-project'),[{id:'*',name:'Alle Aufgaben'}]); el('workspace-project').value='*';
   el('list-view').hidden=false; el('board').hidden=true;
-  for(const mode of ['list','board','today','upcoming','calendar']) el('view-'+mode).setAttribute('aria-pressed',String(mode==='today'));
+  for(const mode of ['list','board','today','upcoming','calendar','week']) el('view-'+mode).setAttribute('aria-pressed',String(mode==='today'));
   el('task').elements.project_id.disabled=false; el('task').elements.section_id.disabled=false;
   for(const kind of kinds) {
     const form=el(kind); activeForms.delete(form); revisions.set(form,(revisions.get(form)||0)+1);
@@ -495,7 +497,7 @@ el('view-list').onclick=()=>switchView('list'); el('view-board').onclick=()=>swi
 el('view-today').onclick=()=>switchView('today');
 el('view-upcoming').onclick=()=>switchView('upcoming');
 el('workspace-project').onchange=()=>{
-  if((viewMode==='board' && el('workspace-project').value==='*') || viewMode==='today' || viewMode==='upcoming' || viewMode==='calendar') viewMode='list';
+  if((viewMode==='board' && el('workspace-project').value==='*') || viewMode==='today' || viewMode==='upcoming' || ['calendar','week'].includes(viewMode)) viewMode='list';
   renderTasks();
 };
 ` + planningRules + planningScript + calendarScript + `

@@ -142,6 +142,7 @@ func (h *Handler) blocks(w http.ResponseWriter, r *http.Request, a account, id s
 		var in struct {
 			Version   int64         `json:"version"`
 			Start     *taskDeadline `json:"start"`
+			Minutes   *int32        `json:"duration_minutes"`
 			Confirmed *bool         `json:"confirmed"`
 			Cancel    bool          `json:"cancel"`
 		}
@@ -149,12 +150,12 @@ func (h *Handler) blocks(w http.ResponseWriter, r *http.Request, a account, id s
 			return
 		}
 		actions := 0
-		for _, active := range []bool{in.Start != nil, in.Cancel, in.Confirmed != nil} {
+		for _, active := range []bool{in.Start != nil, in.Cancel, in.Confirmed != nil, in.Minutes != nil} {
 			if active {
 				actions++
 			}
 		}
-		if in.Version < 1 || actions != 1 {
+		if in.Version < 1 || actions != 1 || (in.Minutes != nil && *in.Minutes <= 0) {
 			writeError(w, 400, "expected version and one block action")
 			return
 		}
@@ -174,14 +175,16 @@ func (h *Handler) blocks(w http.ResponseWriter, r *http.Request, a account, id s
 			if *in.Confirmed {
 				stamp = time.Now().Unix()
 			}
-			err = b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET confirmed_at=?,version=version+1
+			err = b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET confirmed_at=?,version=version+1,
+                cancelled=(? IS NULL AND start_at>=? AND EXISTS (
+                  SELECT 1 FROM task_states s WHERE s.task_id=work_blocks.task_id AND s.account_id=work_blocks.account_id AND s.completed=1))
                 WHERE id=? AND account_id=? AND version=? AND cancelled=0 AND (confirmed_at IS NULL)=?
-                RETURNING `+blockFields, stamp, id, a.ID, in.Version, *in.Confirmed))
+                RETURNING `+blockFields, stamp, stamp, time.Now().Unix(), id, a.ID, in.Version, *in.Confirmed))
 		} else {
-			err = b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET start_at=COALESCE(?,start_at),zone=COALESCE(?,zone),cancelled=?,version=version+1
+			err = b.scan(h.db.QueryRowContext(ctx, `UPDATE work_blocks SET start_at=COALESCE(?,start_at),zone=COALESCE(?,zone),duration_minutes=COALESCE(?,duration_minutes),cancelled=?,version=version+1
 			WHERE id=? AND account_id=? AND version=? AND cancelled=0 AND confirmed_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM task_states s WHERE s.task_id=work_blocks.task_id AND s.account_id=work_blocks.account_id AND s.completed=1)
-			RETURNING `+blockFields, start, zone, in.Cancel, id, a.ID, in.Version))
+			RETURNING `+blockFields, start, zone, in.Minutes, in.Cancel, id, a.ID, in.Version))
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			var exists bool

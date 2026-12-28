@@ -75,6 +75,9 @@ func TestWorkBlockLifecycle(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	// A-18: confirm separately, protect history and undo after task completion.
+	input["start"] = taskDeadline{"2000-01-01T10:00:00Z", "UTC"}
+	past := parse(call(owner, "POST", route, input, 201))
+	input["start"] = start
 	third := parse(call(owner, "POST", route, input, 201))
 	path = route + "/" + third.ID
 	confirm := map[string]any{"version": 1, "confirmed": true}
@@ -92,8 +95,15 @@ func TestWorkBlockLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	undone := parse(call(owner, "PATCH", path, map[string]any{"version": 2, "confirmed": false}, 200))
-	if undone.ConfirmedAt != nil || undone.Version != 3 || undone.Cancelled {
+	if undone.ConfirmedAt != nil || undone.Version != 3 || !undone.Cancelled {
 		t.Fatal(undone)
+	}
+	oldPath := route + "/" + past.ID
+	for i, confirmed := range []bool{true, false, true} {
+		result := parse(call(owner, "PATCH", oldPath, map[string]any{"version": i + 1, "confirmed": confirmed}, 200))
+		if (result.ConfirmedAt != nil) != confirmed || result.Cancelled {
+			t.Fatal(result)
+		}
 	}
 	call(owner, "PATCH", route+"/"+first.ID, map[string]any{"version": 3, "confirmed": true}, 409)
 

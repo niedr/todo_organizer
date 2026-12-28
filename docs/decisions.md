@@ -216,3 +216,9 @@ Ein Move ist im Tab single-flight und schließt gleichzeitige Abschlussaktionen 
 R-09/R-22/R-23, A-07/A-18/A-19. Q-01 bleibt vorläufig. Migration 7 ergänzt den optionalen Unix-Zeitpunkt confirmed_at. NULL bedeutet ungeklärt. Ein PATCH mit Version und confirmed (boolesch) setzt oder widerruft die Bestätigung. Planung und Aufgabe bleiben unabhängig. Vor Verschieben oder Absage ist die Bestätigung zurückzunehmen. Der Aufgabenabschluss gibt nur unbestätigte künftige Reservierungen frei. Bestätigungen sind auch nach Abschluss widerrufbar.
 
 Anstelle gespeicherter täglicher Kopien gruppiert Heute offene Aufgaben mit abgelaufenen ungeklärten Blöcken ab dem lokalen Tageswechsel. Wiederholte Anzeige schreibt keine Daten. Die Browserzone gilt wie in K10 bis zur Einführung der Profilzone. Nachweis D-28.
+
+## ADR-020 — Wochenzuordnung und getrennte Blockänderungen
+
+28.12.2026, R-05/R-06/R-10/R-22/R-23, A-05/A-07/A-08/A-18/A-19. Lokal umgesetzt, Q-01 weiterhin vorläufig. Die Woche läuft von Montag bis Montag in Browserortszeit, solange die Profilzone fehlt. Der geplante Beginn ordnet die gesamte geplante Dauer genau einer Woche zu. Eine anteilige Aufteilung und eine Zuordnung nach Bestätigungsdatum würden andere Ergebnisse liefern. Die Liste und Summe verwenden dieselben Block-IDs.
+
+Zur Verlängerung gemäß A-08 nimmt PATCH alternativ duration_minutes mit positiver Minutenzahl an. Verschieben bleibt eine getrennte Aktion mit gleicher Dauer. Nach Aufgabenabschluss können vergangene Blöcke im Tageskalender erneut bestätigt werden. Widerruf bei einer geschlossenen Aufgabe gibt ein noch zukünftiges Zeitfenster frei, damit es bei Wiederöffnung nicht wieder aktiv wird. Randfälle und Browserlauf siehe D-29.

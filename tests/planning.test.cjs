@@ -48,3 +48,29 @@ test('A-07/A-18: group once per task, including midnight and DST',()=>{
     }
   }
 });
+
+test('A-19: late confirmation, undo and reconfirmation count by planned Monday week',()=>{
+  const sunday=Date.parse('2026-03-29T23:30');
+  const b=block(sunday,120,{id:'b',confirmed_at:sunday/1000+86400});
+  const next=block(sunday+1800000,30,{id:'c',confirmed_at:1});
+  const bs=[b,next,block(sunday,120,{id:'open'}),b];
+  const week=()=>rules.confirmedWeek(bs,sunday);
+  assert.equal(week().minutes,120);
+  assert.equal(week().items.length,1);
+  b.confirmed_at=null;
+  assert.equal(week().minutes,0);
+  b.confirmed_at=1;
+  assert.equal(week().minutes,120);
+  assert.equal(rules.confirmedWeek(bs,sunday+1800000).minutes,30);
+});
+
+test('midnight DST transition does not shift Monday or date-only cutoff',()=>{
+  process.env.TZ='America/Santiago';
+  try {
+    const monday=Date.parse('2026-09-07T00:00');
+    assert.equal(rules.deadlineLimit({value:'2026-09-06'}),monday);
+    const week=rules.confirmedWeek([],monday-3600000);
+    assert.equal(week.start.getHours(),0);
+    assert.equal(week.end.getTime(),monday);
+  } finally { process.env.TZ='Europe/Berlin'; }
+});

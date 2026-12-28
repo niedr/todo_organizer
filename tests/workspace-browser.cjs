@@ -58,11 +58,20 @@ async function stop() {
   server = null;
 }
 
-async function login(page, email) {
+async function openListForms(page) {
+  await page.locator('#view-list').click();
+  const toggles=page.locator('details.creation:not([open]) > summary, details.advanced:not([open]) > summary');
+  while(await toggles.count()) {
+    await toggles.first().click();
+  }
+}
+
+async function login(page, email, list=true) {
   await page.locator('#login [name=email]').fill(email);
   await page.locator('#login [name=password]').fill(password);
   await page.locator('#login button').click();
   await page.locator('#workspace').waitFor({ state: 'visible' });
+  if(list) await openListForms(page);
 }
 
 async function workspaceTasks(page) {
@@ -110,6 +119,62 @@ async function accountTasks(email) {
   const tasks = await fetch(base + '/api/v1/workspace/tasks', { headers: { Cookie: cookie, 'X-Workspace-Account': identity.id } });
   assert.equal(tasks.status, 200);
   return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed, project_id: task.project_id, section_id: task.section_id }));
+}
+
+async function testPlanningWeek(browser) {
+  const context = await browser.newContext({ timezoneId: 'Europe/Berlin' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    await page.clock.setFixedTime(new Date('2026-11-25T09:00:00+01:00'));
+    await page.goto(base);
+    await login(page, 'second@example.test',false);
+    await page.evaluate(async () => {
+      const t = await api('/api/v1/workspace/tasks','POST',{
+        title:'K12 GNSS',remaining_minutes:120,wished_day:'2026-11-25',deadline:{value:'2026-11-27'}
+      });
+      for(const day of [24,24,26]) {
+        await api('/api/v1/workspace/blocks','POST',{task_id:t.id,duration_minutes:day===26?60:120,
+          start:{value:'2026-11-'+day+'T10:00:00+01:00',zone:'Europe/Berlin'}});
+      }
+      await refresh();
+    });
+    assert.match(await page.locator('#list').innerText(),/fehlen 60 min/);
+    await page.locator('#view-calendar').click();
+    await page.locator('#calendar-date').fill('2026-11-26');
+    await page.getByRole('button',{name:'Dauer ändern'}).click();
+    await page.locator('#block-editor [name=duration]').fill('120');
+    await page.getByRole('button',{name:'Block speichern'}).click();
+    await page.locator('#new-block:enabled').waitFor();
+    assert.match(await page.locator('#day-blocks summary').innerText(),/10:00.*12:00/);
+    await page.locator('#view-today').click();
+    assert.doesNotMatch(await page.locator('#list').innerText(),/fehlen/);
+    const group=page.locator('#unresolved article');
+    assert.equal(await group.count(),1);
+    const confirm=group.getByText('Block bestätigen',{exact:true});
+    const total=page.locator('#week-total');
+    for(let i=0;i<2;i++) {
+      await confirm.first().click();
+      await page.locator('#new-block:enabled').waitFor();
+      assert.equal(await confirm.count(),1);
+      await page.locator('#view-week').click();
+      assert.match(await total.innerText(),/2 Std. 0 Min./);
+      await page.locator('#next-week').click();
+      assert.match(await total.innerText(),/0 Std. 0 Min./);
+      await page.locator('#prev-week').click();
+      if(i===0) {
+        await page.locator('#week-list button').click();
+        await page.locator('#week-list button').waitFor({state:'detached'});
+        assert.match(await total.innerText(),/0 Std. 0 Min./);
+        await page.locator('#view-today').click();
+      }
+    }
+    await page.reload();
+    await page.locator('#view-today').waitFor();
+    assert.equal(await confirm.count(),1);
+    assert.match(await page.locator('#list').innerText(),/Noch benötigte Zeit: 120 min/);
+    console.log('PASS: K12–K14 gap, unresolved group, confirmation, undo, week switch and reload');
+  } finally { await context.close(); }
 }
 
 async function testReservations(browser) {
@@ -297,6 +362,7 @@ async function testSubtasks(browser) {
     await state(children[0].id, false);
     await state(parent.id, true);
     await stop(); await start(); await page.reload();
+    await openListForms(page);
     await state(parent.id, true); await state(children[0].id, false); await state(children[1].id, true);
 
     // Explicitly leaving the parent selection creates a root, not another child.
@@ -1116,8 +1182,14 @@ async function testLoginRecovery(browser) {
   });
   assert.equal(r.status, 201);
 
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox'] });
   console.log('Browser:', browser.version());
+  if(process.argv.includes('--planning')) {
+    await testPlanningWeek(browser);
+    await testReservations(browser);
+    console.log('PASS: K11 reservations');
+    return;
+  }
   await testLoginRecovery(browser);
 
   // Hold the actual automatic identity check from page startup for account A.
@@ -1222,7 +1294,7 @@ async function testLoginRecovery(browser) {
   await page.waitForFunction(() => window.__staleLoginDone === true);
   assert.equal(await page.evaluate(() => window.__staleLoginError || ''), '');
   assert.equal(await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
-  assert.equal(await page.locator('#list li').count(), 0);
+  assert.equal(await page.locator('#list li[data-task-id]').count(), 0);
   await page.locator('#logout').click();
   await page.locator('#login').waitFor({ state: 'visible' });
   await login(page, 'first@example.test');
@@ -1308,6 +1380,7 @@ async function testLoginRecovery(browser) {
   assert.equal(savedCount, 1);
 
   await page.reload();
+  await openListForms(page);
   await page.locator('#list').getByText('Notiz A', { exact: false }).waitFor();
   assert.match(await page.locator('#list').innerText(), /Lernen/);
   assert.match(await page.locator('#list').innerText(), /https:\/\/example\.test\/a/);
@@ -1396,6 +1469,7 @@ async function testLoginRecovery(browser) {
   await stop();
   await start();
   await page.reload();
+  await openListForms(page);
   await page.locator('#list').getByText('Studium / GNSS: Ex2', { exact: false }).waitFor();
   await page.locator('#task [name=project_id]').selectOption('');
   await page.locator('#task [name=title]').fill('Inbox A');
@@ -1491,7 +1565,7 @@ async function testLoginRecovery(browser) {
   await page.evaluate(() => window.__releaseOld());
   await page.waitForFunction(() => window.__oldDone === true);
   assert.equal(await page.evaluate(() => window.__oldError || ''), '');
-  assert.equal(await page.locator('#list li').count(), 1);
+  assert.equal(await page.locator('#list li[data-task-id]').count(), 1);
   assert.equal(await page.locator('#task [name=label_ids] option').count(), 0);
   assert.doesNotMatch(await page.locator('#list').innerText(), /Ex2|Inbox A/);
 
@@ -1517,6 +1591,7 @@ async function testLoginRecovery(browser) {
   await testBoardAndGroupMoves(browser);
   await testPlanning(browser);
   await testReservations(browser);
+  await testPlanningWeek(browser);
   console.log('PASS: K11 calendar reservations, Today, moving and cancellation; K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);

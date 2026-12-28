@@ -3,7 +3,14 @@ package accounts
 const calendarHTML = `<section id="calendar" hidden>
 <h2 id="calendar-heading">Kalender</h2>
 <label id="calendar-picker">Kalendertag <input id="calendar-date" type="date"></label>
-<p id="calendar-zone"></p><ol id="day-blocks"></ol>
+<p id="calendar-zone"></p>
+<section id="week" hidden>
+<button type="button" id="prev-week">← Vorige Woche</button>
+<button type="button" id="this-week">Diese Woche</button>
+<button type="button" id="next-week">Nächste Woche →</button>
+<p id="week-total" aria-live="polite"></p>
+<ul id="week-list"></ul>
+</section><ol id="day-blocks"></ol>
 <section id="replan" hidden><h3>Neu einzuplanen</h3><p>Für diese früheren Blöcke fehlt eine Bestätigung.</p><div id="unresolved"></div></section>
 <button id="new-block" type="button">Arbeitsblock planen</button>
 <form id="block-editor" method="post" hidden><fieldset><legend id="block-legend">Arbeitsblock planen</legend>
@@ -17,6 +24,35 @@ const calendarHTML = `<section id="calendar" hidden>
 const calendarScript = `
 const blockEditor=el('block-editor'), blockZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
 let blocks=[], editingBlock=null, blockWrite=null;
+let weekAnchor=null;
+el('view-week').onclick=()=>switchView('week');
+el('this-week').onclick=()=>{ weekAnchor=null; renderTasks(); };
+for(const [id,delta] of [['prev-week',-7],['next-week',7]]) {
+  el(id).onclick=()=>{
+    weekAnchor=new Date(weekAnchor??Date.now());
+    weekAnchor.setDate(weekAnchor.getDate()+delta);
+    renderTasks();
+  };
+}
+function renderWeek() {
+  const {start,end,items,minutes}=confirmedWeek(blocks,weekAnchor??Date.now());
+  const day=new Intl.DateTimeFormat('de-DE',{dateStyle:'medium'});
+  const time=new Intl.DateTimeFormat('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  el('calendar-heading').textContent=day.format(start)+' – '+day.format(end.getTime()-1);
+  el('week-total').textContent='Geplante Dauer bestätigter Blöcke: '+Math.floor(minutes/60)+' Std. '+minutes%60+' Min.';
+  const list=el('week-list'), byId=new Map(tasks.map(t=>[t.id,t]));
+  list.replaceChildren();
+  for(const b of items) {
+    const item=document.createElement('li');
+    item.append(time.format(b.start_at*1000)+' · '+(byId.get(b.task_id)?.title??'Aufgabe')+' · '+b.duration_minutes+' min',blockActions(b));
+    list.append(item);
+  }
+  if(!items.length) {
+    const empty=document.createElement('li');
+    empty.textContent='In dieser Woche sind keine Blöcke bestätigt.';
+    list.append(empty);
+  }
+}
 el('view-calendar').onclick=()=>switchView('calendar');
 el('calendar-date').onchange=()=>renderTasks();
 el('new-block').onclick=()=>openBlockEditor(null);
@@ -48,30 +84,32 @@ function updateBlockInstants(preferred) {
 }
 blockEditor.elements.start.oninput=()=>updateBlockInstants();
 function closeBlockEditor() {
-  editingBlock=null; blockEditor.reset(); blockEditor.hidden=true;
+  editingBlock=null; delete blockEditor.dataset.open; blockEditor.reset(); blockEditor.hidden=true;
   blockEditor.elements.instant.replaceChildren();
 }
 function clearCalendar() {
+  weekAnchor=null; el('week-list').replaceChildren(); el('week-total').textContent='';
   blockWrite=null; blocks=[]; closeBlockEditor();
   blockEditor.querySelector('fieldset').disabled=false; blockEditor.elements.task_id.replaceChildren();
   el('unresolved').replaceChildren();
   el('day-blocks').replaceChildren(); el('calendar-date').value=''; el('block-status').textContent='';
   el('calendar').hidden=true;
 }
-function openBlockEditor(b) {
+function openBlockEditor(b,resize=false) {
   if(blockWrite) return;
   editingBlock=b;
   const fields=blockEditor.elements;
   options(fields.task_id,tasks.filter(t=>!t.completed).map(t=>({id:t.id,name:t.title})));
-  fields.task_id.disabled=!!b; fields.duration.readOnly=!!b;
+  fields.task_id.disabled=!!b; fields.duration.readOnly=!!b && !resize;
+  fields.start.disabled=fields.instant.disabled=resize;
   const date=b?new Date(b.start_at*1000):null;
   if(b) fields.task_id.value=b.task_id;
   fields.start.value=date?wallTime(date):(viewMode==='today'?localDay(new Date()):el('calendar-date').value)+'T09:00';
   fields.duration.value=b?b.duration_minutes:60;
   updateBlockInstants(date?wallTime(date)+offsetLabel(date.getTimezoneOffset()):null);
-  el('block-legend').textContent=b?'Arbeitsblock verschieben':'Arbeitsblock planen';
-  el('block-status').textContent=''; blockEditor.hidden=false;
-  fields.start.focus();
+  el('block-legend').textContent=resize?'Dauer ändern':b?'Arbeitsblock verschieben':'Arbeitsblock planen';
+  el('block-status').textContent=''; blockEditor.dataset.open='yes'; blockEditor.hidden=false;
+  (resize?fields.duration:fields.start).focus();
 }
 function blockActions(b,closed=false) {
   const actions=document.createElement('span');
@@ -85,6 +123,7 @@ function blockActions(b,closed=false) {
     ()=>saveBlock(b,{version:b.version,confirmed:!confirmed}));
   if(!confirmed && !closed) {
     add('Verschieben',()=>openBlockEditor(b));
+    add('Dauer ändern',()=>openBlockEditor(b,true));
     add('Absagen',()=>saveBlock(b,{version:b.version,cancel:true}));
   }
   return actions;
@@ -111,23 +150,33 @@ let renderedDay;
 function renderCalendar(ordered) {
   renderedDay=localDay(new Date());
   const today=viewMode==='today', calendar=viewMode==='calendar';
-  el('calendar').hidden=!today && !calendar;
+  const week=viewMode==='week';
+  el('calendar').hidden=!today && !calendar && !week;
+  el('week').hidden=!week;
+  el('calendar-picker').hidden=!calendar;
+  el('day-blocks').hidden=el('new-block').hidden=week;
+  el('calendar-zone').textContent='Ortszeit · '+blockZone;
+  blockEditor.hidden=week || !blockEditor.dataset.open;
+  if(week) {
+    el('replan').hidden=true;
+    renderWeek();
+    return;
+  }
   if(!today && !calendar) return;
   const picker=el('calendar-date');
   if(!picker.value) picker.value=localDay(new Date());
   const day=today?localDay(new Date()):picker.value;
   const start=new Date(day+'T00:00'), end=new Date(start);
-  end.setDate(end.getDate()+1);
+  end.setHours(24,0,0,0);
   el('calendar-heading').textContent=today?'Heutige Arbeitsblöcke':'Tageskalender';
-  el('calendar-picker').hidden=today;
-  el('calendar-zone').textContent='Ortszeit · '+blockZone;
+
   const list=el('day-blocks'); list.replaceChildren();
   const taskIndex=new Map(ordered.map(({t},i)=>[t.id,i]));
   const format=new Intl.DateTimeFormat('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
   renderUnresolved(format);
   for(const b of blocks) {
     const from=b.start_at*1000, until=from+b.duration_minutes*60000, index=taskIndex.get(b.task_id);
-    if(b.cancelled || from>=end || until<=start || index===undefined || (ordered[index].t.completed && b.confirmed_at==null)) continue;
+    if(b.cancelled || from>=end || until<=start || index===undefined || (ordered[index].t.completed && (today || from>Date.now()) && b.confirmed_at==null)) continue;
     const {t,depth}=ordered[index];
     const li=document.createElement('li'), details=document.createElement('details'), summary=document.createElement('summary');
     li.dataset.blockId=b.id;
@@ -177,6 +226,10 @@ async function saveBlock(b,body) {
 blockEditor.onsubmit=event=>{
   event.preventDefault();
   const f=blockEditor.elements, start={value:f.instant.value,zone:blockZone};
+  if(editingBlock && f.start.disabled) {
+    saveBlock(editingBlock,{version:editingBlock.version,duration_minutes:Number(f.duration.value)});
+    return;
+  }
   saveBlock(editingBlock,editingBlock?{version:editingBlock.version,start}:
     {task_id:f.task_id.value,start,duration_minutes:Number(f.duration.value)});
 };

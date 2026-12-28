@@ -3,7 +3,7 @@
 function deadlineLimit(due) {
   if (due.zone) return Date.parse(due.value);
   const end = new Date(due.value + 'T00:00');
-  end.setDate(end.getDate() + 1);
+  end.setHours(24,0,0,0);
   return end.getTime();
 }
 
@@ -55,4 +55,20 @@ function unresolvedBlocks(blocks, tasks, now) {
     groups.get(b.task_id).push(b);
   }
   return groups;
+}
+
+function confirmedWeek(blocks, anchor) {
+  const start = new Date(anchor);
+  start.setDate(start.getDate() - (start.getDay()+6)%7);
+  start.setHours(0,0,0,0);
+  const end = new Date(start);
+  end.setDate(end.getDate()+7);
+  end.setHours(0,0,0,0);
+  const entries = new Map();
+  for (const b of blocks) {
+    const at = b.start_at * 1000;
+    if (!b.cancelled && b.confirmed_at != null && at >= start && at < end) entries.set(b.id,b);
+  }
+  const items = [...entries.values()].sort((a,b) => a.start_at-b.start_at);
+  return {start,end,items,minutes:items.reduce((sum,b) => sum+b.duration_minutes,0)};
 }

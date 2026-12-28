@@ -1,6 +1,6 @@
 # Todo
 
-Stand 20.11.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die [Agentenaufträge](docs/agentenauftraege.md). Die Tabelle bündelt sie pro Ergebnis. Prüfprotokolle stehen in der [Machbarkeitsprüfung](docs/machbarkeit.md).
+Stand 28.12.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die [Agentenaufträge](docs/agentenauftraege.md). Die Tabelle bündelt sie pro Ergebnis. Prüfprotokolle stehen in der [Machbarkeitsprüfung](docs/machbarkeit.md).
 
 | ID | Arbeitspaket und Ergebnis | Abhängigkeit | Abschlussnachweis |
 |---|---|---|---|
@@ -11,10 +11,9 @@ Stand 20.11.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die 
 | W-21 | Integritätsprüfung des bestehenden V3-/V4-Schemas und seiner Daten konkretisieren (R-01; A-01/A-14) | K07, isolierte beschädigte Test-Fixtures | In separaten Tests fehlende bzw. abweichende Indizes, verletzte Fremdschlüssel und SQLite-Integrität untersuchen; dokumentiert ablehnen oder einen geprüften Reparaturpfad samt Sicherung/Restore festlegen. Keine produktiven Daten verwenden. |
 | W-22 | Sitzungswechsel zwischen Tabs genauer absichern (R-01; Teilbereich A-01) | K07/ADR-014, überprüfter Sitzungsvertrag | Verspätete erfolgreiche Login-Header und Logout-Retry bei neuer Sitzung desselben Kontos in echten Mehrtab-Tests behandeln; alte Entwürfe schützen und Ausfälle/Abstürze der Koordination berücksichtigen. Keine Gleichsetzung mit der bereits getesteten Kontobindung. |
 | UX-01 | Erfassungs- und Planungsabläufe auf echten Geräten prüfen und anhand der Rückmeldung verbessern (R-02/R-04/R-05; A-16) | Lokale Oberfläche und Beispieldaten aus D-26 | Nutzer prüft Heute, Aufgabenerfassung, Projektboard und Umplanung auf Computer, iPhone und iPad. Befunde und Korrekturen mit Geräten und Nachweis dokumentieren. |
-| K14 | In Arbeit – Wochenübersicht (R-23) | K13 | A-19 mit Widerruf, Wochenwechsel und erneuter Bestätigung |
+| K15 | Deutsche Schnelleingabe mit korrigierbarer Vorschau (R-11) | K10, K11 | A-06 mit Formular und Freitext, Wunschtag, Zeitfenster und Frist getrennt prüfen |
 | W-07 | Erfassung, Listen, Board und Kalender umsetzen | W-06 | A-03 bis A-06 sowie Erfassen, Ansichtswechsel und Planen aus A-16. Zusatzfelder bestehender Aufgaben änderbar machen; lokaler Boardnachweis siehe D-22, Geräteprüfung noch ergänzen. Die fachliche Warnung aus A-08 gehört zu W-08. |
-| W-08 | Aufwand, unabhängige Blockbestätigung, Deadline-Warnungen und Neuplanung umsetzen | W-01, W-07 | A-05 bis A-08 und A-18 einschließlich Sommerzeit und mehrfacher Ausführung; vorläufigen Status von R-22 beachten |
-| W-16 | Einfache Wochenübersicht bestätigter Blöcke umsetzen | W-08, W-15 | A-19: korrekte Summe, Zuordnung zur Woche, keine Doppelzählung und klare Bezeichnung als geplante Dauer bestätigter Blöcke |
+| W-08 | Lokal umgesetzt (D-27–D-29). Planung im Gesamtsystem verifizieren | W-01, W-07 | A-05 bis A-08 und A-18 einschließlich Sommerzeit und mehrfacher Ausführung; vorläufigen Status von R-22 beachten |
 | W-09 | Offline-Warteschlange und Geräteabgleich umsetzen | W-06, W-04 | A-09/A-10; keine verlorenen Entwürfe oder Duplikate |
 | W-10 | Google-Kalender-Anbindung und Kalenderkonflikte umsetzen | W-03, W-08, W-09 | A-11/A-12 mit isoliertem Testkalender |
 | W-20 | Eigene Fristerinnerung in der App umsetzen | W-06 für die Deadline, W-07 für die Anzeige | A-20 mit kontrollierter Uhr auch ohne verbundenen Kalender bestehen |
@@ -35,4 +34,4 @@ Stand 20.11.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die 
 
 Der spätere Backlog ist keine zugesagte Implementierungsreihenfolge innerhalb dieser Themen.
 
-Die einfache Wochenübersicht gehört zu Version 1 (W-16/R-23). W-01 und W-15 sind als Dokumentationsarbeit in DONE abgelegt; die Antwort zu W-01 bleibt ausdrücklich vorläufig. Eine Erfassung tatsächlicher Ist-Arbeitszeiten ist weiterhin nicht beauftragt.
+Die einfache Wochenübersicht gehört zu Version 1 (W-16/R-23). W-16 ist lokal abgeschlossen (D-29). W-01 und W-15 sind als Dokumentationsarbeit in DONE abgelegt; die Antwort zu W-01 bleibt ausdrücklich vorläufig. Eine Erfassung tatsächlicher Ist-Arbeitszeiten ist weiterhin nicht beauftragt.

@@ -67,3 +67,9 @@ Die Testdatenbank durchläuft die unveränderte produktive Pfadprüfung. In eine
 Der aktuelle K09-Test ergänzt Board/Liste, Gruppenmenüs und Verschiebe-Races. Der vollständige Nutzer-Hostlauf ist mit Chromium 141.0.7390.37 und Exitcode 0 bestanden (D-22). Nach Serveränderungen muss die Test-Binary erneut gebaut werden.
 
 Der Test verwendet Headless-Chromium mit `--no-sandbox` ausschließlich lokal; er ersetzt keine Prüfung auf Zielgeräten. JavaScript aus prüft nur, dass Zugangsdaten nicht in der URL landen, nicht die Benutzbarkeit ohne JavaScript.
+
+### Stand K12 bis K14 (28.12.2026)
+
+Liste und Board weisen auf fehlende reservierte Minuten vor der Frist hin. „Dauer ändern“ verlängert oder verkürzt einzelne offene Blöcke. „Heute“ gruppiert frühere ungeklärte Blöcke zur Neuplanung. Die vorläufige Blockbestätigung ist unabhängig von der Aufgabe. „Woche“ summiert geplante Dauern bestätigter Blöcke nach geplantem Beginn in Browserortszeit. Bestätigungen lassen sich widerrufen und im Tageskalender wieder setzen.
+
+Migration 7 ergänzt den Bestätigungszeitpunkt. Für die Vorschau ausschließlich isolierte Kopien verwenden. Mit den oben beschriebenen Testvariablen startet `node tests/workspace-browser.cjs --planning` die gezielten K11–K14-Prüfungen. Optional verweist CHROME_BIN auf einen lokal installierten Chrome. `node --test tests/*.test.cjs` prüft die Planungsregeln und den Antwortpuffer ohne Browser.
