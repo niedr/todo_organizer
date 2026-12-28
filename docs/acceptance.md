@@ -27,6 +27,8 @@ Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobacht
 | A-19 | Wochenübersicht: In einer Woche einen 120-Minuten-Block bestätigen und einen weiteren 120-Minuten-Block offen lassen. Summe ist zwei Stunden, auch wenn die Aufgabe offen bleibt. Bestätigung zurücknehmen ergibt null, erneut bestätigen wieder zwei Stunden ohne Duplikat. Ein bestätigter Block einer anderen Woche zählt dort; spätes Abhaken allein verschiebt seine Arbeitswoche nicht. Aufgabenabschluss und reine Tageszuweisungen ohne Dauer erzeugen keine bestätigten Stunden. Liste und Summe stimmen überein; Anzeige lautet sinngemäß geplante Dauer bestätigter Blöcke. Die technische Wochenzuordnung folgt dem ausdrücklich dokumentierten Default im Architekturentwurf. | R-23 |
 | A-20 | „GNSS Ex2“ mit Deadline Freitag 18 Uhr anlegen. Bei geöffneter App die Testuhr über den für den Test gesetzten Erinnerungszeitpunkt bewegen. Eine eigene Erinnerung mit Aufgabenname und Frist wird sichtbar. Je einmal mit und ohne Google-Verbindung prüfen, bei beiden Läufen ohne Arbeitsblock. Der Vorlauf im Test ist ein Beispielwert. | R-14 |
 
+A-05 ist mit kontrollierter Uhr und isolierten Daten in Chromium geprüft (D-25). Die gerätespezifischen Prüfungen zu A-16 bleiben offen.
+
 ## Beispielwerte statt echter Termine
 
 Automatisierte Tests verwenden eine kontrollierte Uhr und eine ausdrücklich festgelegte Zeitzone. Montag/Mittwoch/Freitag im Interview sind Beispiele, keine echten Abgabetermine. Echte Uni-Inhalte oder Kalender werden nicht für destruktive Tests verwendet.

@@ -88,6 +88,16 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request, a account) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/workspace/")
 	parts := strings.Split(path, "/")
+	if parts[0] == "blocks" {
+		if len(parts) == 1 {
+			h.blocks(w, r, a, "")
+			return
+		}
+		if len(parts) == 2 && parts[1] != "" {
+			h.blocks(w, r, a, parts[1])
+			return
+		}
+	}
 	if len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && parts[2] == "move" {
 		h.moveTaskGroup(w, r, a, parts[1])
 		return

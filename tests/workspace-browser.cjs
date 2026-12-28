@@ -112,6 +112,73 @@ async function accountTasks(email) {
   return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed, project_id: task.project_id, section_id: task.section_id }));
 }
 
+async function testReservations(browser) {
+  const context = await browser.newContext({ timezoneId: 'Europe/Berlin' });
+  try {
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date('2026-11-25T09:00:00+01:00'));
+    await page.goto(base);
+    await login(page, 'first@example.test');
+    const root = await page.evaluate(async () => {
+      const t = await api('/api/v1/workspace/tasks','POST',{title:'K11 GNSS',note:'Übungsblatt öffnen',deadline:{value:'2026-11-27'}});
+      await api('/api/v1/workspace/tasks','POST',{title:'K11 Teilaufgabe',parent_id:t.id});
+      await refresh();
+      return t.id;
+    });
+    await page.locator('#view-calendar').click();
+    await page.locator('#calendar-date').fill('2026-11-26');
+    const form = page.locator('#block-editor');
+    const entries = page.locator('#day-blocks [data-block-id]');
+    const start = form.locator('[name=start]');
+    async function save() {
+      await Promise.all([
+        page.waitForResponse(r => r.url().includes('/workspace/blocks') && ['POST','PATCH'].includes(r.request().method()) && r.ok()),
+        form.getByRole('button',{name:'Block speichern'}).click(),
+      ]);
+      await form.waitFor({state:'hidden'});
+      await page.locator('#new-block:enabled').waitFor();
+    }
+    for (const [time,minutes] of [['16:30','30'],['10:00','120']]) {
+      await page.locator('#new-block').click();
+      await form.locator('[name=task_id]').selectOption(root);
+      await start.fill('2026-03-29T02:30');
+      assert.equal(await form.locator('[name=instant]').inputValue(),'');
+      await start.fill('2026-10-25T02:30');
+      assert.equal(await form.locator('[name=instant] option:not([value=""])').count(),2);
+      await start.fill('2026-11-26T'+time);
+      await form.locator('[name=duration]').fill(minutes);
+      await save();
+    }
+    await page.clock.setFixedTime(new Date('2026-11-26T09:00:00+01:00'));
+    await page.reload();
+    await page.locator('#workspace').waitFor();
+    await page.locator('#view-today').click();
+    assert.equal(await entries.count(),2);
+    const firstID = await entries.nth(0).getAttribute('data-block-id');
+    const secondID = await entries.nth(1).getAttribute('data-block-id');
+    assert.match(await entries.nth(0).locator('summary').innerText(),/10:00.*12:00.*K11 GNSS/);
+    await entries.nth(0).locator('summary').click();
+    await entries.nth(0).getByText('Übungsblatt öffnen').waitFor();
+    await entries.nth(0).getByText('K11 Teilaufgabe').waitFor();
+    assert.equal(await form.isVisible(),false);
+    await entries.nth(0).getByRole('button',{name:'Verschieben'}).click();
+    await start.fill('2026-11-26T14:00');
+    await save();
+    assert.equal(await entries.nth(0).getAttribute('data-block-id'),firstID);
+    assert.match(await entries.nth(0).locator('summary').innerText(),/14:00.*16:00/);
+    await entries.nth(0).getByRole('button',{name:'Absagen'}).click();
+    await page.locator('#day-blocks [data-block-id="'+firstID+'"]').waitFor({state:'detached'});
+    assert.equal(await entries.count(),1);
+    assert.equal(await entries.nth(0).getAttribute('data-block-id'),secondID);
+    assert.match(await entries.nth(0).locator('summary').innerText(),/16:30.*17:00/);
+    const task = (await workspaceTasks(page)).find(t => t.id===root);
+    assert.equal(task.completed,false);
+    assert.deepEqual(task.deadline,{value:'2026-11-27'});
+  } finally {
+    await context.close();
+  }
+}
+
 async function testPlanning(browser) {
   const context = await browser.newContext({ timezoneId: 'Europe/Budapest' });
   try {
@@ -1449,7 +1516,8 @@ async function testLoginRecovery(browser) {
   await testCompletionAccountSwitch(browser);
   await testBoardAndGroupMoves(browser);
   await testPlanning(browser);
-  console.log('PASS: K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
+  await testReservations(browser);
+  console.log('PASS: K11 calendar reservations, Today, moving and cancellation; K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

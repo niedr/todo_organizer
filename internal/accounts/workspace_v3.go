@@ -158,7 +158,7 @@ func rejectV2Dependencies(tx *sql.Tx) error {
 
 func rejectTemporaryWorkspaceObjects(tx *sql.Tx) error {
 	var count int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_temp_master WHERE type IN ('table','view') AND lower(name) IN ('tasks','tasks_v2','projects','sections','labels','task_labels','task_states','task_plans','accounts','sessions','schema_migrations')`).Scan(&count); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_temp_master WHERE type IN ('table','view') AND lower(name) IN ('tasks','tasks_v2','projects','sections','labels','task_labels','task_states','task_plans','work_blocks','accounts','sessions','schema_migrations')`).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {
