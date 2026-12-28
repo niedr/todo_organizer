@@ -12,6 +12,15 @@ var planningRules string
 //go:embed fonts/*.woff2
 var fonts embed.FS
 
+//go:embed editor.html
+var editorHTML string
+
+//go:embed editor.js
+var editorScript string
+
+//go:embed editor.css
+var editorStyle string
+
 //go:embed workspace.css
 var workspaceStyle string
 
@@ -43,7 +52,7 @@ func serveWorkspace(w http.ResponseWriter) {
 
 var workspaceHTML = `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aufgaben – lokaler Entwicklungsstand</title>
-<style>` + workspaceStyle + `</style></head>
+<style>` + workspaceStyle + editorStyle + `</style></head>
 <body>` + iconSprite + `<p id="message" role="status"></p><button id="retry-logout" hidden>Abmeldung erneut versuchen</button>
 <section id="uncertain-login" hidden><p>Die Anmeldeantwort ist unklar. Prüfe ausdrücklich, ob eine Sitzung für das angegebene Konto besteht; es wird nicht erneut angemeldet oder abgemeldet.</p><button id="check-uncertain">Sitzung prüfen</button><button id="back-to-login">Zur Anmeldung</button></section>
 <section id="identity-recovery" hidden><p>Die Sitzung konnte nicht bestätigt werden. Identität erneut prüfen oder abmelden.</p><button id="retry-identity">Identität erneut prüfen</button><button id="logout-recovery">Abmelden</button></section>
@@ -99,11 +108,10 @@ var workspaceHTML = `<!doctype html>
 <details class="creation"><summary>Abschnitt anlegen</summary><form id="section"><h2>Abschnitt anlegen</h2><label>Projekt <select name="project_id" required></select></label><label>Name <input name="name" required maxlength="500"></label><button>Abschnitt speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation"><summary>Label anlegen</summary><form id="label"><h2>Label anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Label speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation task-creation"><summary>Aufgabe hinzufügen</summary><form id="task"><h2>Aufgabe anlegen</h2><label>Titel <input name="title" required maxlength="500" placeholder="Was steht an?"></label><details class="advanced"><summary>Weitere Details</summary><label>Übergeordnete Aufgabe <select name="parent_id"></select></label><p>Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p><label>Projekt oder Eingang <select name="project_id"></select></label><label>Abschnitt <select name="section_id"></select></label><label>Notiz <textarea name="note" maxlength="8000"></textarea></label><label>Link (http/https) <input name="link" type="url" maxlength="2000"></label><label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label><label>Labels <select name="label_ids" multiple></select></label>` + planningFields + `</details><button>Aufgabe speichern</button><p class="form-status" role="status"></p></form></details>
-<form id="plan-editor" method="post" hidden><h2 id="plan-heading">Planung bearbeiten</h2><fieldset>` + planningFields + `<button type="submit">Planung speichern</button> <button id="cancel-plan" type="button">Schließen</button></fieldset><p class="form-status" role="status"></p></form>
 ` + calendarHTML + `
 <section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section>
 <section id="board" aria-label="Projektboard" hidden></section>
-</main></div><script>
+</main>` + editorHTML + `</div><script>
 const el = id => document.getElementById(id), message = el('message');
 const kinds = ['project','section','label','task'];
 const activeForms = new WeakMap(), revisions = new WeakMap();
@@ -144,6 +152,7 @@ function holdPendingMove() {
 }
 function freezeAccount(generation) {
   if(generation!==epoch) return;
+  suspendEditor();
   holdPendingMove();
   ++epoch; ++refreshSequence; ++noticeSequence;
   el('workspace').hidden=true; el('login').hidden=true; el('uncertain-login').hidden=true; el('identity-recovery').hidden=true; el('retry-logout').hidden=true;
@@ -152,6 +161,7 @@ function freezeAccount(generation) {
 }
 function sessionRecovery(generation) {
   if(generation!==epoch) return;
+  suspendEditor();
   holdPendingMove();
   ++epoch; ++refreshSequence; ++noticeSequence;
   el('workspace').hidden=true; el('login').hidden=true; el('uncertain-login').hidden=true; el('account-conflict').hidden=true; el('retry-logout').hidden=true;
@@ -219,9 +229,10 @@ function taskRow(t,depth,effort) {
   const plan=document.createElement('span'), edit=document.createElement('button');
   plan.className='task-plan';
   plan.textContent=planningSummary(t,effort);
-  edit.type='button'; edit.className='task-edit-plan'; edit.textContent='Planung bearbeiten';
+  edit.type='button'; edit.className='task-edit-plan'; edit.textContent='Bearbeiten';
   edit.disabled=!!moveState || taskWrites.has(t.id);
   edit.onclick=()=>openPlanEditor(t);
+  info.onclick=edit.onclick;
   status.className='task-state'; status.textContent=t.completed?'Erledigt':'Offen';
   button.type='button'; button.className='task-complete'; button.textContent=t.completed?'Wieder öffnen':'Erledigen'; button.disabled=!!moveState || taskWrites.has(t.id);
   button.onclick=()=>setCompleted(t.id,!t.completed);
@@ -464,7 +475,7 @@ async function loggedIn(generation=epoch) {
   try {
     const applied=await refresh(generation);
     if(generation!==epoch || !applied) return;
-    el('identity-recovery').hidden=true; el('account-conflict').hidden=true; el('workspace').hidden=false;
+    el('identity-recovery').hidden=true; el('account-conflict').hidden=true; el('workspace').hidden=false; resumeEditor();
   } catch(error) {
     if(generation===epoch) message.textContent='Angemeldet; Liste konnte nicht geladen werden. Bitte Identität erneut prüfen oder abmelden.';
   }
@@ -563,7 +574,7 @@ async function retryAccount() {
     if(generation!==epoch) return;
     if(identity.id!==workspaceAccount) { message.textContent='Weiterhin ein anderes Konto angemeldet.'; return; }
     const applied=await refresh(generation);
-    if(generation===epoch && applied) { el('account-conflict').hidden=true; el('workspace').hidden=false; message.textContent='Ursprüngliches Konto bestätigt.'; }
+    if(generation===epoch && applied) { el('account-conflict').hidden=true; el('workspace').hidden=false; resumeEditor(); message.textContent='Ursprüngliches Konto bestätigt.'; }
   } catch(error) { if(generation===epoch) message.textContent='Ursprüngliches Konto nicht verfügbar. Bitte im anderen Tab anmelden und erneut prüfen.'; }
   finally { identityBusy=false; }
 }
@@ -584,7 +595,7 @@ el('workspace-project').onchange=()=>{
   boardFilter='all';
   switchView(viewMode==='board' && projectPicker.value!=='*'?'board':'list');
 };
-` + planningRules + planningScript + calendarScript + navigation + `
+` + planningRules + planningScript + calendarScript + navigation + editorScript + `
 for(const kind of kinds) {
   const form=el(kind);
   const changed=()=>revisions.set(form,(revisions.get(form)||0)+1);

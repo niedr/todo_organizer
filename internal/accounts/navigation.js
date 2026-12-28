@@ -31,6 +31,7 @@ narrowScreen.onchange = () => sidebar(!narrowScreen.matches);
 el('show-sidebar').onclick = () => { sidebar(true); el('hide-sidebar').focus(); };
 el('hide-sidebar').onclick = el('shade').onclick = () => { sidebar(false); el('show-sidebar').focus(); };
 document.addEventListener('keydown',e => {
+  if (el('task-dialog').open) return;
   if (e.key==='Escape' && !el('workspace').hidden) {
     if (el('content').inert) el('hide-sidebar').click();
     else if (!el('searchbar').hidden) el('end-search').click();
@@ -188,12 +189,22 @@ function compactCard(row,t,children) {
   }
   if(gap) row.append(gap);
   row.append(panel,feedback);
-  function expand(open) {
-    panel.hidden=!open;
-    title.setAttribute('aria-expanded',String(open));
-    if(open) expandedCards.add(t.id); else expandedCards.delete(t.id);
-  }
-  expand(expandedCards.has(t.id));
-  title.onclick=()=>expand(panel.hidden);
+  title.setAttribute('aria-haspopup','dialog');
+  title.onclick=()=>openPlanEditor(t);
+  title.disabled=check.disabled;
+  if (panel.querySelector('.move-form')) {
+    const move=document.createElement('button');
+    move.type='button'; move.className='quick-move';
+    move.setAttribute('aria-label','Abschnitt wechseln');
+    move.title='Abschnitt wechseln'; move.append(icon('ellipsis'));
+    row.insertBefore(move,title.nextSibling);
+    function expand(open) {
+      panel.hidden=!open;
+      move.setAttribute('aria-expanded',String(open));
+      if(open) expandedCards.add(t.id); else expandedCards.delete(t.id);
+    }
+    expand(expandedCards.has(t.id));
+    move.onclick=()=>expand(panel.hidden);
+  } else panel.hidden=true;
   return row;
 }

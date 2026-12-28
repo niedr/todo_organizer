@@ -1,0 +1,95 @@
+/* Details use the same local type, surfaces and accents as the board. */
+#list .task-info{cursor:pointer}
+#list .task-info:hover{color:var(--green)}
+.compact{grid-template-columns:18px minmax(0,1fr) auto;position:relative}
+.board-card:has(.quick-move)>.card-title{padding-right:17px}
+.board-card:has(.quick-move)>small{margin-right:20px}
+.compact .quick-move{position:absolute;top:7px;right:5px;width:25px;padding:0;min-height:28px;color:var(--muted);background:none;border:none}
+.compact .quick-move .icon{width:16px}
+.compact .quick-move:hover{background:var(--bg)}
+body:has(#task-dialog[open]){overflow:hidden}
+dialog{background:var(--low);border:1px solid #36413e;color:inherit;box-shadow:0 24px 90px #0008}
+dialog::backdrop{background:#030709b8;backdrop-filter:blur(4px)}
+#task-dialog{width:min(900px,96vw);max-width:96vw;padding:0;border-radius:20px;max-height:94dvh}
+#plan-editor{display:flex;flex-direction:column;max-height:92dvh;background:none;border:0;margin:0;padding:0}
+#plan-editor>header,#plan-editor>footer,.title-line,.editor-link,#plan-editor h3,.child-add,#editor-blocks li{display:flex;align-items:center;gap:10px}
+#plan-editor>header,#plan-editor>footer{padding:14px 22px;flex-shrink:0}
+#plan-editor>header{border-bottom:1px solid var(--line);justify-content:space-between}
+.editor-path{color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.editor-path:before{content:'#';font:600 17px Rubik;color:var(--green);margin-right:9px}
+#editor-scroll{min-height:0;overflow:auto;overscroll-behavior:contain}
+.editor-body{display:grid;grid-template-columns:minmax(0,1fr) 316px;overflow:visible}
+.editor-main,.editor-side{min-width:0;padding:24px}
+.editor-side{background:#13181e;border-left:1px solid var(--line);padding-top:12px}
+#task-dialog :is(input,textarea,select){border-color:#38423e;background:#1c2329;padding:9px 10px;line-height:1.45}
+#task-dialog :is(input,textarea,select):focus{outline:1px solid var(--green)}
+#task-dialog :is(input,textarea,select):disabled{opacity:.65}
+#task-dialog .title-line{align-items:flex-start}
+#task-dialog textarea[name=title]{font:600 23px/30px Rubik;padding:4px 5px;background:none;border-color:transparent;margin:0;min-height:40px;field-sizing:content;resize:vertical;max-height:140px}
+#task-dialog textarea[name=note]{background:none;border-color:transparent;margin:8px 0 0;padding:7px;min-height:58px;resize:vertical;color:var(--muted);field-sizing:content}
+#task-dialog #editor-complete{margin-top:8px;border-radius:50%;border:1.5px solid #98a69f;background:transparent;color:transparent;width:22px;height:22px;min-height:0;flex:none;padding:0}
+#task-dialog #editor-complete:hover{color:var(--green)}
+#task-dialog #editor-complete[aria-pressed=true]{color:var(--green);border:none}
+#editor-complete[aria-pressed=true]+textarea{text-decoration:line-through;color:var(--muted)}
+#editor-complete[aria-pressed=true] .icon{width:24px;height:24px}
+#task-dialog #cancel-plan,#task-dialog #plan-new,#task-dialog #add-child,#task-dialog #reserve button,#task-dialog #editor-delete{
+  background:none;color:var(--muted);border:0;padding:6px;min-height:32px
+}
+#task-dialog #plan-new,#task-dialog #add-child,#task-dialog #reserve-save{color:var(--green)}
+#task-dialog #editor-delete{color:var(--rose);margin-right:auto}
+#task-dialog #cancel-plan:hover,#task-dialog #plan-new:hover,#task-dialog #editor-delete:hover,#task-dialog #add-child:hover{background:var(--high)}
+#plan-editor .editor-link{display:flex;padding-left:7px;margin:6px 0}
+#task-dialog .editor-link input{background:none;border-color:transparent;margin:0;padding:4px}
+#plan-editor h3{font-size:15px;margin-bottom:12px}
+#plan-editor h3 .icon{color:var(--green)}
+#plan-editor h3 small,#editor-blocks small{margin-left:auto}
+#plan-editor section,.editor-side h3{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+#editor-children label,#editor-labels label{display:flex;align-items:center;gap:10px;padding:7px 4px;margin:0;font-size:14px;cursor:pointer;overflow-wrap:anywhere}
+#editor-children label:has(:checked){text-decoration:line-through;opacity:.67}
+#task-dialog input[type=checkbox]{width:16px;height:16px;border-radius:5px;flex:none;accent-color:var(--green);margin:0}
+.child-add{background:var(--surface);padding:3px 6px;border-radius:10px;margin-top:8px}
+#task-dialog .child-add input{margin:0;background:none;border:0}
+#editor-blocks li{background:var(--high);margin-bottom:6px;padding:9px;border-radius:10px;font-size:13px}
+#editor-blocks .icon{color:var(--green)}
+#editor-inheritance{font-size:12px;color:var(--muted)}
+#choose-labels summary{border:1px solid #38423e;border-radius:10px;padding:10px;background:var(--surface);font-size:13px}
+#label-count{float:right}
+#editor-labels{max-height:140px;overflow:auto}
+.pair,#reserve{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#plan-editor .pair label{margin:0}
+.due-pair{grid-template-columns:1.2fr 1fr}
+#reserve{grid-template-columns:minmax(0,1fr) 96px;align-items:center}
+#reserve label{margin:0}
+#reserve label:nth-child(3){grid-column:1/-1}
+#task-dialog #reserve-save{background:#284235}
+#plan-editor>footer{border-top:1px solid var(--line);flex-wrap:wrap}
+#plan-editor>footer .form-status{width:100%;margin:0;color:var(--amber)}
+#plan-editor>footer button{border-radius:24px;padding:9px 17px}
+#plan-editor>footer button.primary{background:var(--green);color:#00391e}
+#confirm-action{width:min(390px,90vw);border-radius:16px;padding:22px}
+#confirm-action p{margin:14px 0 20px;overflow-wrap:anywhere;color:var(--muted)}
+#proceed{margin-left:8px;background:#82212b;color:white}
+@media(max-width:740px){
+  #task-dialog{width:100%;max-width:100%;max-height:100dvh;border-radius:18px 18px 0 0;margin:auto auto 0}
+  #plan-editor{max-height:96dvh}
+  .editor-body{display:block}
+  .editor-main,.editor-side{padding:16px}
+  .editor-side{border-top:1px solid var(--line);border-left:0}
+  #plan-editor>header,#plan-editor>footer{padding:10px 12px;gap:5px}
+  #plan-editor>footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  #plan-editor>footer button{font-size:12px;padding:10px}
+  #task-dialog #editor-delete{font-size:0;gap:0}
+  #reserve{grid-template-columns:minmax(0,1fr) 78px}
+  #task-dialog textarea[name=title]{font-size:20px}
+}
+#task-dialog .pair label,#reserve label{min-width:0}
+#editor-blocks li{flex-wrap:wrap}
+@media(max-width:420px){
+  #task-dialog .due-pair,#reserve{grid-template-columns:1fr}
+  #reserve label:nth-child(3){grid-column:auto}
+}
+#due-zone{margin-top:8px;color:var(--muted);font-size:12px}
+#due-zone summary{padding:4px 0}
+#task-dialog input[type=time],#task-dialog input[type=date]{padding-inline:6px}
+#task-dialog textarea[name=title],#task-dialog textarea[name=note]{resize:none}
+@supports not (field-sizing:content){#task-dialog textarea[name=note]{resize:vertical}}

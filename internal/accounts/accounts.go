@@ -565,12 +565,16 @@ func hashToken(token string) string {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeLimitedJSON(w, r, dst, 16*1024)
+}
+
+func decodeLimitedJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
 	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaErr != nil || mediaType != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "content type must be application/json")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {

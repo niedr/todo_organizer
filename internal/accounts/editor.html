@@ -1,0 +1,74 @@
+<dialog id="task-dialog" aria-labelledby="editor-heading">
+  <form id="plan-editor" method="post">
+    <header>
+      <span class="editor-path" id="editor-heading"></span>
+      <button type="button" class="icon-only" id="cancel-plan" aria-label="Schließen" data-icon="x"></button>
+    </header>
+    <div id="editor-scroll"><fieldset id="editor-fields">
+      <div class="editor-body">
+        <div class="editor-main">
+          <div class="title-line">
+            <button type="button" id="editor-complete" aria-label="Aufgabe erledigen"></button>
+            <textarea name="title" rows="1" required maxlength="500" aria-label="Titel" placeholder="Aufgabentitel"></textarea>
+          </div>
+          <textarea name="note" rows="2" maxlength="8000" aria-label="Notiz" placeholder="Notiz hinzufügen …"></textarea>
+          <label class="editor-link"><span data-icon="link"></span><input name="link" type="url" aria-label="Link" placeholder="Link hinzufügen" maxlength="2000"></label>
+          <section>
+            <h3><span data-icon="list"></span>Unteraufgaben <small id="editor-progress"></small></h3>
+            <ul id="editor-children"></ul>
+            <div class="child-add">
+              <input id="child-title" maxlength="500" placeholder="Neue Unteraufgabe" aria-label="Neue Unteraufgabe">
+              <button type="button" id="add-child" data-icon="plus" aria-label="Unteraufgabe hinzufügen"></button>
+            </div>
+          </section>
+          <section>
+            <h3><span data-icon="calendar-range"></span>Arbeitsblöcke</h3>
+            <ul id="editor-blocks"></ul>
+            <button type="button" id="plan-new" data-icon="plus">Arbeitsblock planen</button>
+            <div id="reserve" hidden>
+              <label>Beginn<input type="datetime-local" name="start" step="1"></label>
+              <label>Minuten<input type="number" min="1" max="2147483647" name="duration"></label>
+              <label>Ortszeit<select name="instant"></select></label>
+              <button type="button" id="reserve-save">Einplanen</button>
+              <button type="button" id="reserve-close">Abbrechen</button>
+            </div>
+          </section>
+        </div>
+        <div class="editor-side">
+          <label>Projekt<select name="project_id"></select></label>
+          <label>Abschnitt<select name="section_id"></select></label>
+          <p id="editor-inheritance"></p>
+          <label>Priorität<select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label>
+          <details id="choose-labels"><summary>Labels <small id="label-count"></small></summary><div id="editor-labels"></div></details>
+          <h3>Planung</h3>
+          <div class="pair">
+            <label>Aufwand · min<input name="estimate_minutes" type="number" min="0" max="2147483647" placeholder="–"></label>
+            <label>Rest · min<input name="remaining_minutes" type="number" min="0" max="2147483647" placeholder="–"></label>
+          </div>
+          <label>Wunschtag<input name="wished_day" type="date" max="9999-12-31"></label>
+          <div class="pair due-pair">
+            <label>Frist<input name="deadline_day" type="date" max="9999-12-31"></label>
+            <label>Uhrzeit<input name="deadline_time" type="time" step="60"></label>
+          </div>
+          <details id="due-zone" hidden><summary id="due-zone-name">Zeitzone</summary>
+            <label>Zeitzone<input name="deadline_zone" maxlength="255"></label>
+            <label>UTC-Offset<input name="deadline_offset" pattern="(?:\+|-)[0-9]{2}:[0-9]{2}" placeholder="+01:00"></label>
+          </details>
+          <p id="editor-gap" class="planning-gap"></p>
+        </div>
+      </div>
+    </fieldset></div>
+    <footer>
+      <p class="form-status" role="status"></p>
+      <button type="button" id="editor-delete" data-icon="trash-2">Löschen</button>
+      <button type="button" id="discard">Abbrechen</button>
+      <button type="submit" class="primary">Speichern</button>
+    </footer>
+  </form>
+  <dialog id="confirm-action" aria-labelledby="confirm-title">
+    <h3 id="confirm-title"></h3>
+    <p id="confirm-description"></p>
+    <button id="keep" type="button">Zurück</button>
+    <button id="proceed" type="button"></button>
+  </dialog>
+</dialog>

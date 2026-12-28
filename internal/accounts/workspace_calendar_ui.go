@@ -66,8 +66,8 @@ function wallTime(date) {
   const pad=n=>String(n).padStart(2,'0');
   return localDay(date)+'T'+pad(date.getHours())+':'+pad(date.getMinutes())+':'+pad(date.getSeconds());
 }
-function updateBlockInstants(preferred) {
-  const value=blockEditor.elements.start.value;
+function updateBlockInstants(preferred,form=blockEditor) {
+  const value=form.elements.start.value;
   const wall=value.length===16?value+':00':value;
   const nominal=Date.parse(wall+'Z'), choices=[];
   if(Number.isFinite(nominal)) {
@@ -78,7 +78,7 @@ function updateBlockInstants(preferred) {
       if(wallTime(candidate)===wall) choices.push({id:wall+offsetLabel(offset),name:'UTC'+offsetLabel(offset)});
     }
   }
-  const select=blockEditor.elements.instant;
+  const select=form.elements.instant;
   options(select,choices,choices.length===1?undefined:choices.length?'Uhrzeit wählen':'Keine gültige Ortszeit');
   if(preferred && choices.some(c=>c.id===preferred)) select.value=preferred;
 }
@@ -189,6 +189,9 @@ function renderCalendar(ordered) {
       item.textContent=child.title+(child.completed?' (erledigt)':''); children.append(item);
     }
     if(children.childElementCount) details.append(children);
+    const edit=document.createElement('button');
+    edit.type='button'; edit.textContent='Aufgabe bearbeiten'; edit.onclick=()=>openPlanEditor(t);
+    details.append(edit);
     li.append(details);
     li.append(blockActions(b,t.completed)); list.append(li);
   }

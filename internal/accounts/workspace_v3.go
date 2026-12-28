@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -209,7 +210,13 @@ func migrateWorkspaceV3(tx *sql.Tx) error {
 }
 
 func (h *Handler) taskLabelIDs(r *http.Request, accountID, taskID string) ([]string, error) {
-	rows, err := h.db.QueryContext(r.Context(), `SELECT label_id FROM task_labels WHERE account_id=? AND task_id=? ORDER BY label_id`, accountID, taskID)
+	return taskLabels(r, h.db, accountID, taskID)
+}
+
+func taskLabels(r *http.Request, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, accountID, taskID string) ([]string, error) {
+	rows, err := db.QueryContext(r.Context(), `SELECT label_id FROM task_labels WHERE account_id=? AND task_id=? ORDER BY label_id`, accountID, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -248,24 +255,68 @@ func validLink(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil
 }
-func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, a account) {
-	var in taskInput
-	if !decodeJSON(w, r, &in) {
-		return
-	}
+func (in *taskInput) validate(w http.ResponseWriter) bool {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Link = strings.TrimSpace(in.Link)
 	if !in.planInput.valid() || !validName(in.Title) || len(in.Note) > 8000 || len(in.Link) > 2000 || !validLink(in.Link) || in.Priority < 0 || in.Priority > 3 || len(in.LabelIDs) > 50 || (in.SectionID != "" && in.ProjectID == "") {
 		writeError(w, 400, "invalid task")
-		return
+		return false
 	}
 	seen := map[string]bool{}
 	for _, id := range in.LabelIDs {
 		if id == "" || seen[id] {
 			writeError(w, 400, "invalid labels")
-			return
+			return false
 		}
 		seen[id] = true
+	}
+	return true
+}
+
+func (in *taskInput) referencesExist(w http.ResponseWriter, r *http.Request, tx *sql.Tx, a account) bool {
+	if in.ProjectID != "" {
+		var found int
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM projects WHERE id=? AND account_id=?`, in.ProjectID, a.ID).Scan(&found); err != nil {
+			writeError(w, 500, "internal error")
+			return false
+		}
+		if found != 1 {
+			writeError(w, 404, "not found")
+			return false
+		}
+	}
+	if in.SectionID != "" {
+		var found int
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM sections WHERE id=? AND project_id=? AND account_id=?`, in.SectionID, in.ProjectID, a.ID).Scan(&found); err != nil {
+			writeError(w, 500, "internal error")
+			return false
+		}
+		if found != 1 {
+			writeError(w, 404, "not found")
+			return false
+		}
+	}
+	for _, labelID := range in.LabelIDs {
+		var found int
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM labels WHERE id=? AND account_id=?`, labelID, a.ID).Scan(&found); err != nil {
+			writeError(w, 500, "internal error")
+			return false
+		}
+		if found != 1 {
+			writeError(w, 404, "not found")
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, a account) {
+	var in taskInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if !in.validate(w) {
+		return
 	}
 	id, err := randomID()
 	if err != nil {
@@ -295,38 +346,8 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, a account) 
 		}
 		in.ProjectID, in.SectionID = projectID, sectionID
 	}
-	if in.ProjectID != "" {
-		var found int
-		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM projects WHERE id=? AND account_id=?`, in.ProjectID, a.ID).Scan(&found); err != nil {
-			writeError(w, 500, "internal error")
-			return
-		}
-		if found != 1 {
-			writeError(w, 404, "not found")
-			return
-		}
-	}
-	if in.SectionID != "" {
-		var found int
-		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM sections WHERE id=? AND project_id=? AND account_id=?`, in.SectionID, in.ProjectID, a.ID).Scan(&found); err != nil {
-			writeError(w, 500, "internal error")
-			return
-		}
-		if found != 1 {
-			writeError(w, 404, "not found")
-			return
-		}
-	}
-	for _, labelID := range in.LabelIDs {
-		var found int
-		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM labels WHERE id=? AND account_id=?`, labelID, a.ID).Scan(&found); err != nil {
-			writeError(w, 500, "internal error")
-			return
-		}
-		if found != 1 {
-			writeError(w, 404, "not found")
-			return
-		}
+	if !in.referencesExist(w, r, tx, a) {
+		return
 	}
 	_, err = tx.ExecContext(r.Context(), `INSERT INTO tasks(id,account_id,project_id,section_id,title,note,link,priority) VALUES(?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?)`, id, a.ID, in.ProjectID, in.SectionID, in.Title, in.Note, in.Link, in.Priority)
 	if err != nil {

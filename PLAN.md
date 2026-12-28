@@ -1,6 +1,6 @@
 # Plan
 
-Stand 28.12.2026. K06 teilweise, K07 bis K14 lokal umgesetzt. D-27 bis D-29 dokumentieren Planungshinweis, Neuplanung, vorläufige Blockbestätigung und Wochenübersicht. UX-01 hat eine lokal geprüfte Boardansicht nach Nutzervorlage (D-31). Weiter mit Rückmeldung und Gerätetests. Geräte- und Produktabnahme stehen aus.
+Stand 28.12.2026. K06 teilweise, K07 bis K14 lokal umgesetzt. D-27 bis D-29 dokumentieren Planungshinweis, Neuplanung, vorläufige Blockbestätigung und Wochenübersicht. UX-01 hat eine lokal geprüfte Boardansicht nach Nutzervorlage (D-31). UX-02 ergänzt den lokal geprüften Aufgabendialog (D-32). Weiter mit Rückmeldung und Gerätetests zu UX-01. Geräte- und Produktabnahme stehen aus.
 
 
 ## Ziel

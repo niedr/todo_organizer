@@ -121,6 +121,90 @@ async function accountTasks(email) {
   return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed, project_id: task.project_id, section_id: task.section_id }));
 }
 
+async function testTaskEditor(browser) {
+  const context=await browser.newContext({timezoneId:'Europe/Berlin'});
+  try {
+    const page=await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.on('pageerror',err=>console.error(err.message));
+    await page.goto(base);
+    await login(page,'first@example.test',false);
+    const id=await page.evaluate(async()=>{
+      const create=(kind,values)=>api('/api/v1/workspace/'+kind,'POST',values);
+      const project=await create('projects',{name:'Dialogtest'});
+      await create('sections',{project_id:project.id,name:'Modul'});
+      await create('labels',{name:'Seminarprobe'});
+      const task=await create('tasks',{title:'Originaltitel',project_id:project.id});
+      await refresh();
+      return task.id;
+    });
+    await page.locator('#projects button').filter({hasText:'Dialogtest'}).click();
+    const card=page.locator('#board .board-card[data-task-id="'+id+'"]');
+    const dialog=page.locator('#task-dialog');
+    const field=name=>dialog.locator('[name='+name+']');
+    const save=async()=>{
+      await dialog.locator('[type=submit]').click();
+      await dialog.waitFor({state:'hidden'});
+    };
+    await card.locator(':scope > .card-title').click();
+    await field('title').fill('Neuer Titel');
+    await field('note').fill('Notiz zum Termin');
+    await field('link').fill('https://example.test/plan');
+    await field('section_id').selectOption({label:'Modul'});
+    await field('priority').selectOption('2');
+    await dialog.locator('#choose-labels summary').click();
+    await dialog.getByLabel('Seminarprobe').check();
+    await field('estimate_minutes').fill('150');
+    await field('remaining_minutes').fill('90');
+    await field('wished_day').fill('2031-02-13');
+    await field('deadline_day').fill('2031-02-14');
+    await field('deadline_time').fill('18:00');
+    await page.locator('#child-title').fill('Teilaufgabe');
+    await page.locator('#add-child').click();
+    await page.locator('#editor-children input').click();
+    await page.getByText('1 / 1',{exact:true}).waitFor();
+    await page.locator('#plan-new').click();
+    await field('start').fill('2031-02-13T10:00');
+    await page.locator('#reserve-save').click();
+    await page.locator('#editor-blocks li').waitFor();
+    assert.match(await page.locator('#editor-gap').innerText(),/30 min/);
+    await save();
+    const tasks=await workspaceTasks(page), saved=tasks.find(t=>t.id===id);
+    assert.equal(saved.title,'Neuer Titel');
+    assert.equal(saved.priority,2);
+    assert.equal(saved.label_ids.length,1);
+    assert.equal(saved.deadline.value,'2031-02-14T18:00:00+01:00');
+    assert.ok(tasks.some(t=>t.parent_id===id && t.completed && t.section_id===saved.section_id && t.section_id));
+    await card.locator(':scope > .card-title').click();
+    await page.locator('#editor-delete').click();
+    assert.match(await dialog.locator('.form-status').innerText(),/geschützt/);
+    for(const width of [820,390,320]) {
+      await page.setViewportSize({width,height:760});
+      assert.ok(await page.locator('.editor-body').evaluate(n=>n.scrollWidth<=n.clientWidth),'overflow '+width);
+    }
+    await field('note').fill('Nicht speichern');
+    await page.evaluate(id=>api('/api/v1/workspace/tasks/'+id,'PATCH',{title:'Zwischenzeitlich geändert'}),id);
+    await dialog.locator('[type=submit]').click();
+    await dialog.getByText(/Daten geändert/).waitFor();
+    assert.equal(await field('note').inputValue(),'Nicht speichern');
+    await page.keyboard.press('Escape');
+    await page.locator('#proceed').click();
+    await page.locator('#reload-list').click();
+    await card.locator(':scope > .card-title').filter({hasText:'Zwischenzeitlich geändert'}).waitFor();
+    await card.locator('ul .card-title').click();
+    await page.locator('#editor-delete').click();
+    await page.locator('#proceed').click();
+    await dialog.waitFor({state:'hidden'});
+    await card.locator(':scope > .card-title').click();
+    assert.equal(await field('note').inputValue(),'Notiz zum Termin');
+    await page.locator('#editor-delete').click();
+    await page.locator('#proceed').click();
+    await card.waitFor({state:'detached'});
+    assert.ok(!(await workspaceTasks(page)).some(t=>t.id===id || t.parent_id===id));
+    console.log('PASS: task dialog, details, group move, child, block, deadline, discard and protected delete');
+  } finally { await context.close(); }
+}
+
 async function testBoardNavigation(browser) {
   const context = await browser.newContext({ viewport:{width:1440,height:940},timezoneId:'Europe/Berlin' });
   try {
@@ -345,7 +429,7 @@ async function testPlanning(browser) {
     await edit('Plan-Eltern', { remaining_minutes: '0' });
     await summary.filter({ hasText: 'Noch benötigte Zeit: 0 min' }).waitFor();
     await edit('Plan-Eltern', {
-      remaining_minutes: '', deadline_time: '18:00', deadline_offset: '+01:00',
+      remaining_minutes: '', deadline_time: '18:00',
     });
     await summary.filter({ hasText: 'Noch benötigte Zeit: 60 min' }).waitFor();
     await page.reload();
@@ -560,7 +644,7 @@ async function testBoardAndGroupMoves(browser) {
     async function inColumn(sectionID) {
       await page.locator('#board .board-column[data-section-id="' + sectionID + '"] .board-card[data-task-id="' + root.id + '"]').waitFor({ state: 'visible' });
     }
-    await card().locator(':scope > .card-title').click();
+    await card().locator(':scope > .quick-move').click();
     async function moveTo(sectionID) {
       await card().locator('.move-form select').selectOption(sectionID);
       await card().locator('.move-form button').click();
@@ -577,7 +661,7 @@ async function testBoardAndGroupMoves(browser) {
     await stop(); await start(); await page.reload();
     await page.locator('#workspace-project').selectOption(root.project_id); await page.locator('#view-board').click();
     await inColumn(target.id);
-    await card().locator(':scope > .card-title').click();
+    await card().locator(':scope > .quick-move').click();
     await moveTo(''); await moveTo(root.section_id);
 
     // Capture exact move promises and observe rejections immediately.
@@ -1243,6 +1327,7 @@ async function testLoginRecovery(browser) {
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox'] });
   console.log('Browser:', browser.version());
+  if(process.argv.includes('--editor')) return await testTaskEditor(browser);
   if(process.argv.includes('--board')) return await testBoardNavigation(browser);
   if(process.argv.includes('--planning')) {
     await testPlanningWeek(browser);
@@ -1653,6 +1738,7 @@ async function testLoginRecovery(browser) {
   await testReservations(browser);
   await testPlanningWeek(browser);
   await testBoardNavigation(browser);
+  await testTaskEditor(browser);
   console.log('PASS: K11 calendar reservations, Today, moving and cancellation; K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);

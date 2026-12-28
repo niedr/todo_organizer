@@ -91,8 +91,7 @@ function planningValues(form) {
   return {estimate_minutes:minutes('estimate_minutes'),remaining_minutes:minutes('remaining_minutes'),
     wished_day:value('wished_day')||null,deadline};
 }
-function openPlanEditor(t) {
-  if(editSession && planEditor.querySelector('fieldset').disabled) return;
+function loadPlanFields(t) {
   const fields=planEditor.elements, due=t.deadline;
   fields.estimate_minutes.value=t.estimate_minutes??'';
   fields.remaining_minutes.value=t.remaining_minutes??'';
@@ -102,39 +101,9 @@ function openPlanEditor(t) {
   fields.deadline_zone.value=due?.zone||'';
   fields.deadline_offset.value=due?.zone?(due.value.endsWith('Z')?'+00:00':due.value.slice(19)):'';
   updateDeadlineFields(planEditor);
-  editSession={id:t.id,initial:planningValues(planEditor)};
-  el('plan-heading').textContent='Planung bearbeiten · '+t.title;
-  planEditor.querySelector('.form-status').textContent='';
-  planEditor.hidden=false;
-  fields.estimate_minutes.focus();
-}
-function closePlanEditor() {
-  editSession=null;
-  clearPlanningFields(planEditor);
-  planEditor.querySelector('fieldset').disabled=false;
-  planEditor.querySelector('.form-status').textContent='';
-  el('plan-heading').textContent='Planung bearbeiten';
-  planEditor.hidden=true;
 }
 for(const form of [el('task'),planEditor]) {
   form.elements.deadline_time.addEventListener('input',()=>updateDeadlineFields(form));
   updateDeadlineFields(form);
 }
-el('cancel-plan').onclick=closePlanEditor;
-planEditor.onsubmit=async event=>{
-  event.preventDefault();
-  const session=editSession, fieldset=planEditor.querySelector('fieldset');
-  if(!session || fieldset.disabled || taskWrites.has(session.id) || moveState) return;
-  const changes=planningValues(planEditor);
-  for(const key of Object.keys(changes)) {
-    if(JSON.stringify(changes[key])===JSON.stringify(session.initial[key])) delete changes[key];
-  }
-  if(!Object.keys(changes).length) { closePlanEditor(); return; }
-  fieldset.disabled=true;
-  try {
-    if(await patchTask(session.id,changes,planEditor) && editSession===session) closePlanEditor();
-  } finally {
-    if(editSession===session) fieldset.disabled=false;
-  }
-};
 `

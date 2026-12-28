@@ -267,6 +267,8 @@ func (h *Handler) workspaceTask(w http.ResponseWriter, r *http.Request, a accoun
 			return
 		}
 		writeJSON(w, 200, v)
+	case http.MethodPut, http.MethodDelete:
+		h.editTask(w, r, a, id)
 	case http.MethodPatch:
 		h.patchTask(w, r, a, id)
 	default:
