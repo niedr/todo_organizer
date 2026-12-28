@@ -60,10 +60,10 @@ async function stop() {
 
 async function openListForms(page) {
   await page.locator('#view-list').click();
-  const toggles=page.locator('details.creation:not([open]) > summary, details.advanced:not([open]) > summary');
-  while(await toggles.count()) {
-    await toggles.first().click();
+  for (const kind of ['project','section','label','task']) {
+    await page.locator('#sidebar [data-create="'+kind+'"]').click();
   }
+  if (!await page.locator('.advanced[open]').count()) await page.locator('.advanced > summary').click();
 }
 
 async function login(page, email, list=true) {
@@ -119,6 +119,63 @@ async function accountTasks(email) {
   const tasks = await fetch(base + '/api/v1/workspace/tasks', { headers: { Cookie: cookie, 'X-Workspace-Account': identity.id } });
   assert.equal(tasks.status, 200);
   return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed, project_id: task.project_id, section_id: task.section_id }));
+}
+
+async function testBoardNavigation(browser) {
+  const context = await browser.newContext({ viewport:{width:1440,height:940},timezoneId:'Europe/Berlin' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    const external = [];
+    page.on('request',req=>{ if (!req.url().startsWith(base+'/')) external.push(req.url()); });
+    await page.goto(base);
+    await login(page,'first@example.test',false);
+    await page.evaluate(async () => {
+      const create=(type,body)=>api('/api/v1/workspace/'+type,'POST',body);
+      const project=await create('projects',{name:'Boardprobe'});
+      for(const name of ['GNSS','DeepLearning','RoboticsFrameworks','FOSS','IntroML','PSWT','AdvPT']) {
+        const section=await create('sections',{project_id:project.id,name});
+        const t=await create('tasks',{title:name+' Test',project_id:project.id,section_id:section.id,
+          deadline:name==='GNSS'?{value:'2001-01-01'}:null});
+        if(name==='DeepLearning') await create('tasks',{title:'Übungsdaten',parent_id:t.id});
+      }
+      await refresh();
+    });
+    const project=page.locator('#projects button').filter({hasText:'Boardprobe'});
+    await project.click();
+    const columns=page.locator('#board .board-column');
+    assert.equal(await columns.count(),8);
+    await page.evaluate(()=>document.fonts.ready);
+    assert.deepEqual(await page.evaluate(()=>Array.from(document.fonts).map(f=>f.status)),['loaded','loaded','loaded']);
+    for(const [width,cols] of [[1440,4],[1210,4],[820,2],[390,1],[320,1]]) {
+      await page.setViewportSize({width,height:844});
+      await page.waitForFunction(n=>getComputedStyle(document.getElementById('board')).gridTemplateColumns.split(' ').length===n,cols);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
+    }
+    await page.locator('#show-sidebar').click();
+    await project.click();
+    await page.locator('#sidebar').waitFor({state:'hidden'});
+    await page.locator('[data-filter=overdue]').click();
+    assert.equal(await columns.count(),1);
+    assert.match(await columns.innerText(),/GNSS Test/);
+    await page.locator('[data-filter=subtasks]').click();
+    assert.equal(await columns.count(),1);
+    await columns.locator('ul ul .task-complete').click();
+    await columns.getByText('1/1',{exact:true}).waitFor();
+    await page.locator('[data-filter=all]').click();
+    const section=columns.filter({has:page.locator('header h2').filter({hasText:/^IntroML$/})});
+    await section.locator('header button').click();
+    assert.match(await page.locator('#task h2').innerText(),/Boardprobe .*IntroML/);
+    await page.locator('#task [name=title]').fill('Karte aus dem Modul');
+    await page.locator('#task button').click();
+    await section.getByText('Karte aus dem Modul',{exact:true}).waitFor();
+    await page.locator('#show-sidebar').click();
+    await page.locator('#find').click();
+    await page.locator('#query').fill('karte aus dem modul');
+    assert.equal(await page.locator('#list li[data-task-id]').count(),1);
+    assert.deepEqual(external,[]);
+    console.log('PASS: responsive project board, filters, subtask count, creation, search and local fonts');
+  } finally { await context.close(); }
 }
 
 async function testPlanningWeek(browser) {
@@ -503,6 +560,7 @@ async function testBoardAndGroupMoves(browser) {
     async function inColumn(sectionID) {
       await page.locator('#board .board-column[data-section-id="' + sectionID + '"] .board-card[data-task-id="' + root.id + '"]').waitFor({ state: 'visible' });
     }
+    await card().locator(':scope > .card-title').click();
     async function moveTo(sectionID) {
       await card().locator('.move-form select').selectOption(sectionID);
       await card().locator('.move-form button').click();
@@ -519,6 +577,7 @@ async function testBoardAndGroupMoves(browser) {
     await stop(); await start(); await page.reload();
     await page.locator('#workspace-project').selectOption(root.project_id); await page.locator('#view-board').click();
     await inColumn(target.id);
+    await card().locator(':scope > .card-title').click();
     await moveTo(''); await moveTo(root.section_id);
 
     // Capture exact move promises and observe rejections immediately.
@@ -1184,6 +1243,7 @@ async function testLoginRecovery(browser) {
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox'] });
   console.log('Browser:', browser.version());
+  if(process.argv.includes('--board')) return await testBoardNavigation(browser);
   if(process.argv.includes('--planning')) {
     await testPlanningWeek(browser);
     await testReservations(browser);
@@ -1592,6 +1652,7 @@ async function testLoginRecovery(browser) {
   await testPlanning(browser);
   await testReservations(browser);
   await testPlanningWeek(browser);
+  await testBoardNavigation(browser);
   console.log('PASS: K11 calendar reservations, Today, moving and cancellation; K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);

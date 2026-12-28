@@ -47,9 +47,10 @@ function updateGaps(ordered,effort) {
     node.textContent=minutes?'Bis zur Frist fehlen '+minutes+' min im Plan.':'';
   }
 }
+let dueCount=0;
 function tickPlanning() {
   if(el('workspace').hidden) return;
-  if(renderedDay!==localDay(new Date())) { renderTasks(); return; }
+  if(renderedDay!==localDay(new Date()) || (viewMode==="board" && dueCount!==tasks.filter(overdue).length)) { renderTasks(); return; }
   const ordered=orderedTasks();
   updateGaps(ordered,remainingEffort(ordered));
 }

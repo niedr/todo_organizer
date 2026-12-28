@@ -243,6 +243,10 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/fonts/") && r.Method == http.MethodGet {
+		serveFont(w, r)
+		return
+	}
 	if r.URL.Path == "/" && r.Method == http.MethodGet {
 		serveWorkspace(w)
 		return

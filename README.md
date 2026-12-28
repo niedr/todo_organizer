@@ -73,3 +73,9 @@ Der Test verwendet Headless-Chromium mit `--no-sandbox` ausschließlich lokal; e
 Liste und Board weisen auf fehlende reservierte Minuten vor der Frist hin. „Dauer ändern“ verlängert oder verkürzt einzelne offene Blöcke. „Heute“ gruppiert frühere ungeklärte Blöcke zur Neuplanung. Die vorläufige Blockbestätigung ist unabhängig von der Aufgabe. „Woche“ summiert geplante Dauern bestätigter Blöcke nach geplantem Beginn in Browserortszeit. Bestätigungen lassen sich widerrufen und im Tageskalender wieder setzen.
 
 Migration 7 ergänzt den Bestätigungszeitpunkt. Für die Vorschau ausschließlich isolierte Kopien verwenden. Mit den oben beschriebenen Testvariablen startet `node tests/workspace-browser.cjs --planning` die gezielten K11–K14-Prüfungen. Optional verweist CHROME_BIN auf einen lokal installierten Chrome. `node --test tests/*.test.cjs` prüft die Planungsregeln und den Antwortpuffer ohne Browser.
+
+### Projektboard und Seitenleiste
+
+Ein Projekt in der Seitenleiste öffnet das Board. Das Plus am Modul öffnet die Aufgabenerfassung. Ein vorhandener Entwurf bleibt erhalten. Der Aufgabentitel öffnet die Details mit Planung und bei Hauptaufgaben dem Abschnittswechsel. Der Kreis schließt eine Aufgabe ab oder öffnet sie wieder. Auf kleinen Bildschirmen öffnet die Menütaste die Navigation.
+
+Mit den Testvariablen aus dem Abschnitt zum Browser-Test prüft `node tests/workspace-browser.cjs --board` das Board bei fünf Fensterbreiten. Der vollständige Browserlauf enthält diesen Test ebenfalls. Schriften und Symbole werden beim Go-Build eingebettet (ADR-021).

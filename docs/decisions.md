@@ -222,3 +222,11 @@ Anstelle gespeicherter täglicher Kopien gruppiert Heute offene Aufgaben mit abg
 28.12.2026, R-05/R-06/R-10/R-22/R-23, A-05/A-07/A-08/A-18/A-19. Lokal umgesetzt, Q-01 weiterhin vorläufig. Die Woche läuft von Montag bis Montag in Browserortszeit, solange die Profilzone fehlt. Der geplante Beginn ordnet die gesamte geplante Dauer genau einer Woche zu. Eine anteilige Aufteilung und eine Zuordnung nach Bestätigungsdatum würden andere Ergebnisse liefern. Die Liste und Summe verwenden dieselben Block-IDs.
 
 Zur Verlängerung gemäß A-08 nimmt PATCH alternativ duration_minutes mit positiver Minutenzahl an. Verschieben bleibt eine getrennte Aktion mit gleicher Dauer. Nach Aufgabenabschluss können vergangene Blöcke im Tageskalender erneut bestätigt werden. Widerruf bei einer geschlossenen Aufgabe gibt ein noch zukünftiges Zeitfenster frei, damit es bei Wiederöffnung nicht wieder aktiv wird. Randfälle und Browserlauf siehe D-29.
+
+## ADR-021 — Projektboard mit lokalen Schriften und Symbolen
+
+28.12.2026, UX-01, R-02/R-03/R-04/R-08/R-11. Der HTML-Entwurf nutzt externe Skripte und Schriften und zeigt statische Karten. Das lokale Board verwendet das vorhandene Aufgabenmodell, die kontogebundenen Schreibvorgänge und die bestehende Sitzungsprüfung. Ein Wechsel des Frontend-Frameworks ist für diesen Schritt entbehrlich.
+
+Eigenes CSS, Navigationsskript, SVG-Symbole und drei lateinische WOFF2-Schriften sind in der Go-Binary enthalten. Die Richtlinie für Schriften erlaubt nur dieselbe Herkunft. Lokale Dateien vermeiden externe Anfragen und machen Aktualisierungen zum Bestandteil des Builds. Die Schriftdateien stammen aus den Fontsource-Variable-Paketen Rubik 6.0.0, Plus Jakarta Sans 6.0.1 und Geist Mono 6.0.1. Die SVG-Auswahl stammt aus lucide-static 1.96.0. Lizenzen liegen in internal/accounts/fonts und internal/accounts/lucide.LICENSE.
+
+Desktop zeigt bis zu vier Module je Reihe, schmale Fenster zwei oder eins. Suchfeld und Filter arbeiten im geladenen Konto. Die überfällige Gruppe bleibt mit ihren Kindern sichtbar, sobald eine offene Aufgabe darin überfällig ist. Die Seitenleiste zählt offene Aufgaben einschließlich Kindern, der Boardkopf zählt Hauptaufgaben. „Heute“ bleibt die Startseite. Nachweis D-31, A-03/A-04 und Teile von A-06/A-16. Offlinebetrieb und echte Mobilgeräte offen.
