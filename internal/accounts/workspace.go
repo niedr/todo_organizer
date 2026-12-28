@@ -57,6 +57,7 @@ type section struct {
 	Name      string `json:"name"`
 }
 type task struct {
+	taskPlan
 	ID        string   `json:"id"`
 	ProjectID string   `json:"project_id"`
 	SectionID string   `json:"section_id"`
@@ -202,7 +203,7 @@ func (h *Handler) listWorkspace(w http.ResponseWriter, r *http.Request, a accoun
 			values = append(values, v)
 		case "tasks":
 			var v task
-			err = rows.Scan(&v.ID, &v.ProjectID, &v.SectionID, &v.Title, &v.Note, &v.Link, &v.Priority, &v.ParentID, &v.Completed)
+			err = v.scan(rows)
 			v.LabelIDs = []string{}
 			values = append(values, v)
 		case "labels":
@@ -241,7 +242,7 @@ func (h *Handler) workspaceTask(w http.ResponseWriter, r *http.Request, a accoun
 	switch r.Method {
 	case http.MethodGet:
 		var v task
-		err := h.db.QueryRowContext(r.Context(), taskSelect+` WHERE t.id=? AND t.account_id=?`, id, a.ID).Scan(&v.ID, &v.ProjectID, &v.SectionID, &v.Title, &v.Note, &v.Link, &v.Priority, &v.ParentID, &v.Completed)
+		err := v.scan(h.db.QueryRowContext(r.Context(), taskSelect+` WHERE t.id=? AND t.account_id=?`, id, a.ID))
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, 404, "not found")
 			return

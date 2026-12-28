@@ -112,6 +112,78 @@ async function accountTasks(email) {
   return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed, project_id: task.project_id, section_id: task.section_id }));
 }
 
+async function testPlanning(browser) {
+  const context = await browser.newContext({ timezoneId: 'Europe/Budapest' });
+  try {
+    const page = await context.newPage();
+    // Midnight in Budapest while UTC is still the preceding day.
+    await page.clock.setFixedTime(new Date('2026-11-19T23:30:00Z'));
+    await page.goto(base);
+    await login(page, 'first@example.test');
+    const projectForm = page.locator('#project');
+    await projectForm.locator('[name=name]').fill('Planungstest');
+    await projectForm.locator('button').click();
+    const projectOption = page.locator('#task [name=project_id] option').filter({ hasText: 'Planungstest' });
+    await projectOption.waitFor({ state: 'attached' });
+    const projectID = await projectOption.getAttribute('value');
+    const form = page.locator('#task');
+    const row = title => page.locator('#list [data-task-id]').filter({
+      has: page.locator('.task-info').filter({ hasText: 'Planungstest: ' + title }),
+    });
+    async function create(title, fields) {
+      await form.locator('[name=title]').fill(title);
+      for (const [name, value] of Object.entries(fields)) await form.locator('[name=' + name + ']').fill(value);
+      await form.locator('button').click();
+      await row(title).waitFor();
+    }
+    await form.locator('[name=project_id]').selectOption(projectID);
+    await create('Plan-Eltern', { wished_day: '2026-11-20', deadline_day: '2026-11-22' });
+    const root = (await workspaceTasks(page)).find(t => t.title === 'Plan-Eltern');
+    await form.locator('[name=parent_id]').selectOption(root.id);
+    await create('Plan-Kind 1', { estimate_minutes: '35', wished_day: '2026-11-21' });
+    await create('Plan-Kind 2', {});
+    const summary = row('Plan-Eltern').locator('.task-plan');
+    await summary.filter({ hasText: 'mindestens 35 min (unvollständig)' }).waitFor();
+    const editor = page.locator('#plan-editor');
+    async function edit(title, fields) {
+      await row(title).locator('.task-edit-plan').click();
+      for (const [name, value] of Object.entries(fields)) await editor.locator('[name=' + name + ']').fill(value);
+      await editor.locator('button[type=submit]').click();
+      await editor.waitFor({ state: 'hidden' });
+    }
+    await edit('Plan-Kind 2', { remaining_minutes: '25' });
+    await summary.filter({ hasText: 'Noch benötigte Zeit: 60 min' }).waitFor();
+    await edit('Plan-Eltern', { remaining_minutes: '0' });
+    await summary.filter({ hasText: 'Noch benötigte Zeit: 0 min' }).waitFor();
+    await edit('Plan-Eltern', {
+      remaining_minutes: '', deadline_time: '18:00', deadline_offset: '+01:00',
+    });
+    await summary.filter({ hasText: 'Noch benötigte Zeit: 60 min' }).waitFor();
+    await page.reload();
+    await page.locator('#workspace').waitFor();
+    await page.locator('#view-today').click();
+    await row('Plan-Eltern').waitFor();
+    assert.equal(await row('Plan-Kind 1').count(), 0);
+    await page.locator('#view-upcoming').click();
+    await row('Plan-Kind 1').waitFor();
+    await summary.filter({ hasText: 'Frist: 2026-11-22 18:00:00+01:00 (Europe/Budapest)' }).waitFor();
+    assert.equal(await row('Plan-Kind 2').count(), 0);
+    await page.locator('#workspace-project').selectOption(projectID);
+    await row('Plan-Kind 2').waitFor();
+    const plans = await workspaceTasks(page);
+    const savedRoot = plans.find(t => t.id === root.id);
+    assert.equal(savedRoot.wished_day, '2026-11-20');
+    assert.equal(savedRoot.remaining_minutes, null);
+    assert.deepEqual(savedRoot.deadline, { value: '2026-11-22T18:00:00+01:00', zone: 'Europe/Budapest' });
+    const child = plans.find(t => t.title === 'Plan-Kind 1');
+    assert.equal(child.estimate_minutes, 35);
+    assert.equal(child.remaining_minutes, null);
+    assert.equal(child.deadline, null);
+  } finally {
+    await context.close();
+  }
+}
+
 async function testSubtasks(browser) {
   const context = await browser.newContext(), page = await context.newPage();
   try {
@@ -130,7 +202,7 @@ async function testSubtasks(browser) {
     const row = id => page.locator('#list li[data-task-id="' + id + '"]');
     const state = async (id, completed) => {
       await row(id).locator('.task-state').filter({ hasText: completed ? /^Erledigt$/ : /^Offen$/ }).waitFor();
-      await row(id).locator('button:enabled').waitFor();
+      await row(id).locator('.task-complete:enabled').waitFor();
     };
     await form.locator('[name=project_id]').selectOption({ label: 'Studium' });
     await form.locator('[name=section_id]').selectOption({ label: 'GNSS' });
@@ -225,7 +297,7 @@ async function testSubtasks(browser) {
     });
     await row(root.id).getByRole('button', { name: 'Wieder öffnen', exact: true }).click();
     await page.waitForFunction(() => window.__taskPatchBuffered === true);
-    assert.equal(await row(root.id).locator('button').isDisabled(), true);
+    assert.equal(await row(root.id).locator('.task-complete').isDisabled(), true);
     await page.evaluate(id => window.setCompleted(id, false), root.id);
     assert.equal(await page.evaluate(() => window.__completionPosts), 1);
     await page.evaluate(() => window.__releaseTaskPatch());
@@ -528,9 +600,11 @@ async function testCompletionAccountSwitch(browser) {
     const beforeB = await accountTasks('second@example.test');
     const second = await context.newPage(); await second.goto(base); await second.locator('#workspace').waitFor({ state: 'visible' });
     await second.locator('#logout').click(); await second.locator('#login').waitFor({ state: 'visible' }); await login(second, 'second@example.test');
-    const response = first.waitForResponse(r => r.request().method() === 'PATCH');
-    await first.locator('#list li[data-task-id="' + task.id + '"] button').click();
-    assert.equal((await response).status(), 409);
+    const [response] = await Promise.all([
+      first.waitForResponse(r => r.request().method() === 'PATCH'),
+      first.locator('#list li[data-task-id="' + task.id + '"] .task-complete').click(),
+    ]);
+    assert.equal(response.status(), 409);
     await first.locator('#account-conflict').waitFor({ state: 'visible' });
     assert.deepEqual(await accountTasks('second@example.test'), beforeB);
     await second.locator('#logout').click(); await second.locator('#login').waitFor({ state: 'visible' }); await login(second, 'first@example.test');
@@ -540,7 +614,7 @@ async function testCompletionAccountSwitch(browser) {
     // its button disabled after the old epoch finishes.
     await first.evaluate(installCompletionBuffer, { taskPath: '/api/v1/workspace/tasks/' + task.id });
     const recoveryIndex = await first.evaluate(() => window.__pendingCompletions.length);
-    await first.locator('#list li[data-task-id="' + task.id + '"] button').click();
+    await first.locator('#list li[data-task-id="' + task.id + '"] .task-complete').click();
     await first.waitForFunction(() => window.__completionBuffer.ready);
     assert.deepEqual(await first.evaluate(() => {
       const b = window.__completionBuffer;
@@ -550,11 +624,11 @@ async function testCompletionAccountSwitch(browser) {
     await first.locator('#reload-list').click(); await first.locator('#identity-recovery').waitFor({ state: 'visible' });
     await first.locator('#retry-identity').click(); await first.locator('#workspace').waitFor({ state: 'visible' });
     assert.equal(await first.evaluate(() => window.__completionBuffer.injected401s), 1);
-    assert.equal(await first.locator('#list li[data-task-id="' + task.id + '"] button').isDisabled(), true);
+    assert.equal(await first.locator('#list li[data-task-id="' + task.id + '"] .task-complete').isDisabled(), true);
     await within(first.evaluate(async index => {
       window.__completionBuffer.release(); await window.__pendingCompletions[index];
     }, recoveryIndex), 'same-account completion handler ended');
-    await first.locator('#list li[data-task-id="' + task.id + '"] button:enabled').waitFor();
+    await first.locator('#list li[data-task-id="' + task.id + '"] .task-complete:enabled').waitFor();
     assert.equal(await first.evaluate(() => window.__completionBuffer.count), 1);
     await first.evaluate(() => window.__completionBuffer.restore());
 
@@ -562,7 +636,7 @@ async function testCompletionAccountSwitch(browser) {
     // replace B's list or disclose an A task message in B's workspace.
     await first.evaluate(installCompletionBuffer, { taskPath: '/api/v1/workspace/tasks/' + task.id });
     const pendingIndex = await first.evaluate(() => window.__pendingCompletions.length);
-    await first.locator('#list li[data-task-id="' + task.id + '"] button').click();
+    await first.locator('#list li[data-task-id="' + task.id + '"] .task-complete').click();
     await first.waitForFunction(() => window.__completionBuffer.ready);
     assert.deepEqual(await first.evaluate(() => {
       const b = window.__completionBuffer;
@@ -1374,7 +1448,8 @@ async function testLoginRecovery(browser) {
   await testSubtasks(browser);
   await testCompletionAccountSwitch(browser);
   await testBoardAndGroupMoves(browser);
-  console.log('PASS: K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
+  await testPlanning(browser);
+  console.log('PASS: K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

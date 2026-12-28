@@ -23,8 +23,8 @@ const workspaceHTML = `<!doctype html>
 <form id="project"><h2>Projekt anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Projekt speichern</button><p class="form-status" role="status"></p></form>
 <form id="section"><h2>Abschnitt anlegen</h2><label>Projekt <select name="project_id" required></select></label><label>Name <input name="name" required maxlength="500"></label><button>Abschnitt speichern</button><p class="form-status" role="status"></p></form>
 <form id="label"><h2>Label anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Label speichern</button><p class="form-status" role="status"></p></form>
-<form id="task"><h2>Aufgabe anlegen</h2><label>Übergeordnete Aufgabe <select name="parent_id"></select></label><p>Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p><label>Projekt oder Eingang <select name="project_id"></select></label><label>Abschnitt <select name="section_id"></select></label><label>Titel <input name="title" required maxlength="500"></label><label>Notiz <textarea name="note" maxlength="8000"></textarea></label><label>Link (http/https) <input name="link" type="url" maxlength="2000"></label><label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label><label>Labels <select name="label_ids" multiple></select></label><button>Aufgabe speichern</button><p class="form-status" role="status"></p></form>
-<h2>Aufgaben</h2><nav class="view-controls" aria-label="Aufgabenansicht"><label>Projektansicht <select id="workspace-project"><option value="*">Alle Aufgaben</option></select></label><button id="view-list" type="button" aria-pressed="true">Liste</button> <button id="view-board" type="button" aria-pressed="false">Board</button></nav><p>Im Projektboard verschiebt das Abschnittsmenü eine Hauptaufgabe mit allen Kindern gemeinsam. Einzelne Kinder bleiben unabhängig erledigbar.</p><section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section><section id="board" aria-label="Projektboard" hidden></section></main><script>
+<form id="task"><h2>Aufgabe anlegen</h2><label>Übergeordnete Aufgabe <select name="parent_id"></select></label><p>Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p><label>Projekt oder Eingang <select name="project_id"></select></label><label>Abschnitt <select name="section_id"></select></label><label>Titel <input name="title" required maxlength="500"></label><label>Notiz <textarea name="note" maxlength="8000"></textarea></label><label>Link (http/https) <input name="link" type="url" maxlength="2000"></label><label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label><label>Labels <select name="label_ids" multiple></select></label>` + planningFields + `<button>Aufgabe speichern</button><p class="form-status" role="status"></p></form>
+<form id="plan-editor" method="post" hidden><h2 id="plan-heading">Planung bearbeiten</h2><fieldset>` + planningFields + `<button type="submit">Planung speichern</button> <button id="cancel-plan" type="button">Schließen</button></fieldset><p class="form-status" role="status"></p></form><h2>Aufgaben</h2><nav class="view-controls" aria-label="Aufgabenansicht"><label>Projektansicht <select id="workspace-project"><option value="*">Alle Aufgaben</option></select></label><button id="view-list" type="button" aria-pressed="true">Liste</button> <button id="view-board" type="button" aria-pressed="false">Board</button> <button id="view-today" type="button" aria-pressed="false">Heute</button> <button id="view-upcoming" type="button" aria-pressed="false">Kommende Tage</button></nav><p>Im Projektboard verschiebt das Abschnittsmenü eine Hauptaufgabe mit allen Kindern gemeinsam. Einzelne Kinder bleiben unabhängig erledigbar.</p><section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section><section id="board" aria-label="Projektboard" hidden></section></main><script>
 const el = id => document.getElementById(id), message = el('message');
 const kinds = ['project','section','label','task'];
 const activeForms = new WeakMap(), revisions = new WeakMap();
@@ -130,18 +130,24 @@ function orderedTasks() {
   for(const t of tasks) if(!seen.has(t.id)) walk(t); // Show corrupted external SQL data rather than loop or hide it.
   return result;
 }
-function taskRow(t,depth) {
+function taskRow(t,depth,effort) {
   const li=document.createElement('li'), info=document.createElement('span'), status=document.createElement('strong'), button=document.createElement('button'), feedback=document.createElement('p');
   li.dataset.taskId=t.id; li.dataset.depth=depth; li.style.marginLeft=Math.min(depth,8)+'rem';
   const p=projects.find(x=>x.id===t.project_id), s=sections.find(x=>x.id===t.section_id), parent=tasks.find(x=>x.id===t.parent_id);
   const names=t.label_ids.map(id=>labels.find(x=>x.id===id)?.name||'?').join(', ');
   info.className='task-info';
   info.textContent=(p?p.name:'Eingang')+(s?' / '+s.name:'')+': '+t.title+(t.parent_id?'\nUnteraufgabe von: '+(parent?parent.title:'Zuordnung prüfen'):'')+'\nPriorität: '+t.priority+(t.note?'\nNotiz: '+t.note:'')+(t.link?'\nLink: '+t.link:'')+(names?'\nLabels: '+names:'');
+  const plan=document.createElement('span'), edit=document.createElement('button');
+  plan.className='task-plan';
+  plan.textContent=planningSummary(t,effort);
+  edit.type='button'; edit.className='task-edit-plan'; edit.textContent='Planung bearbeiten';
+  edit.disabled=!!moveState || taskWrites.has(t.id);
+  edit.onclick=()=>openPlanEditor(t);
   status.className='task-state'; status.textContent=t.completed?'Erledigt':'Offen';
   button.type='button'; button.className='task-complete'; button.textContent=t.completed?'Wieder öffnen':'Erledigen'; button.disabled=!!moveState || taskWrites.has(t.id);
   button.onclick=()=>setCompleted(t.id,!t.completed);
   feedback.className='task-status'; feedback.setAttribute('role','status'); feedback.textContent=taskMessages.get(t.id)||'';
-  li.append(info,document.createElement('br'),status,document.createTextNode(' '),button,feedback);
+  li.append(info,document.createElement('br'),status,document.createTextNode(' '),button,document.createTextNode(' '),edit,document.createElement('br'),plan,feedback);
   return li;
 }
 function moveForm(t) {
@@ -169,10 +175,17 @@ function switchView(mode) {
 function renderTasks() {
   const focused=document.activeElement.closest('[data-task-id]')?.dataset.taskId;
   const focusBoard=!!document.activeElement.closest('#board');
-  const focusClass=document.activeElement.closest('.move-form')?'move-form':'task-complete';
+  const focusControl=document.activeElement.closest('.move-form')?'.move-form select':
+    document.activeElement.closest('.task-edit-plan')?'.task-edit-plan':'.task-complete';
   const selection=el('workspace-project').value, ordered=orderedTasks();
+  const effort=remainingEffort(ordered), dated=viewMode==='today' || viewMode==='upcoming';
+  const today=localDay(new Date());
   el('list').replaceChildren(); el('board').replaceChildren();
-  for(const {t,depth} of ordered) if(selection==='*' || t.project_id===selection) el('list').append(taskRow(t,depth));
+  for(const {t,depth} of ordered) {
+    if(dated ? matchesDayView(t,today,viewMode) : selection==='*' || t.project_id===selection) {
+      el('list').append(taskRow(t,dated?0:depth,effort.get(t.id)));
+    }
+  }
   const roots=[]; let group=null;
   for(const item of ordered) {
     if(item.depth===0) { group={root:item.t,children:[]}; roots.push(group); }
@@ -185,23 +198,23 @@ function renderTasks() {
       section.className='board-column'; section.dataset.sectionId=column.id; heading.textContent=column.name;
       for(const {root,children} of roots) {
         if(root.project_id!==selection || root.section_id!==column.id) continue;
-        const card=taskRow(root,0); card.className='board-card';
+        const card=taskRow(root,0,effort.get(root.id)); card.className='board-card';
         if(!root.parent_id && root.project_id) card.append(moveForm(root));
         const sublist=document.createElement('ul');
-        for(const {t,depth} of children) sublist.append(taskRow(t,depth-1));
+        for(const {t,depth} of children) sublist.append(taskRow(t,depth-1,effort.get(t.id)));
         if(children.length) card.append(sublist);
         cards.append(card);
       }
       section.append(heading,cards); el('board').append(section);
     }
   }
-  el('list-view').hidden=viewMode!=='list'; el('board').hidden=viewMode!=='board';
-  el('view-list').setAttribute('aria-pressed',String(viewMode==='list')); el('view-board').setAttribute('aria-pressed',String(viewMode==='board'));
+  el('list-view').hidden=viewMode==='board'; el('board').hidden=viewMode!=='board';
+  for(const mode of ['list','board','today','upcoming']) el('view-'+mode).setAttribute('aria-pressed',String(viewMode===mode));
   if(focused) {
     const container=focusBoard?el('board'):el('list');
     const row=Array.from(container.querySelectorAll('[data-task-id]')).find(li=>li.dataset.taskId===focused);
-    if(row) {
-      const control=focusClass==='move-form'?row.querySelector('.move-form select'):row.querySelector('.task-complete');
+    if(row && !container.hidden) {
+      const control=row.querySelector(focusControl);
       if(control && !control.disabled) control.focus({preventScroll:true});
       else { row.tabIndex=-1; row.focus({preventScroll:true}); }
     }
@@ -263,17 +276,21 @@ async function moveGroup(id,target) {
     if(moveState===token) { moveState=null; if(workspaceAccount===account) renderTasks(); }
   }
 }
-async function setCompleted(id,completed) {
+function setCompleted(id,completed) {
+  return patchTask(id,{completed});
+}
+async function patchTask(id,changes,form=null) {
   if(taskWrites.has(id) || moveState) return;
   const token={}, generation=epoch, ticket=++noticeSequence, account=workspaceAccount;
   taskWrites.set(id,token); taskMessages.set(id,'Speichern …'); renderTasks();
   function notify(text) {
     if(taskWrites.get(id)!==token) return;
     taskMessages.set(id,text); report(ticket,generation,text);
+    if(form && generation===epoch) form.querySelector('.form-status').textContent=text;
     if(generation===epoch) renderTasks();
   }
   try {
-    try { await api('/api/v1/workspace/tasks/'+encodeURIComponent(id),'PATCH',{completed}); }
+    try { await api('/api/v1/workspace/tasks/'+encodeURIComponent(id),'PATCH',changes); }
     catch(error) {
       if(isAccountConflict(error)) { notify('Nicht gespeichert; Konto hat sich geändert.'); freezeAccount(generation); }
       else if(error.status===401) { notify('Nicht gespeichert; Sitzung nicht verfügbar.'); sessionRecovery(generation); }
@@ -285,10 +302,11 @@ async function setCompleted(id,completed) {
     // Only a confirmed PATCH changes local state. Invalidate every snapshot
     // started before this acknowledgement so it cannot undo this known result.
     ++refreshSequence;
-    const current=tasks.find(t=>t.id===id); if(current) current.completed=completed;
+    const current=tasks.find(t=>t.id===id); if(current) Object.assign(current,changes);
     notify('Gespeichert.');
     try { await refresh(generation); }
     catch(error) { notify('Gespeichert; Liste konnte nicht aktualisiert werden.'); }
+    return generation===epoch;
   } finally {
     if(taskWrites.get(id)===token) { taskWrites.delete(id); if(workspaceAccount===account) renderTasks(); }
   }
@@ -348,12 +366,13 @@ async function loggedIn(generation=epoch) {
   }
 }
 function clearPrivate() {
+  closePlanEditor();
   projects=[]; sections=[]; labels=[]; tasks=[]; taskWrites.clear(); taskMessages.clear(); moveState=null;
   moveTargets.clear(); moveMessages.clear(); unlockAfterRefresh.clear(); viewMode='list';
   el('list').replaceChildren(); el('board').replaceChildren();
   options(el('workspace-project'),[{id:'*',name:'Alle Aufgaben'}]); el('workspace-project').value='*';
   el('list-view').hidden=false; el('board').hidden=true;
-  el('view-list').setAttribute('aria-pressed','true'); el('view-board').setAttribute('aria-pressed','false');
+  for(const mode of ['list','board','today','upcoming']) el('view-'+mode).setAttribute('aria-pressed',String(mode==='list'));
   el('task').elements.project_id.disabled=false; el('task').elements.section_id.disabled=false;
   for(const kind of kinds) {
     const form=el(kind); activeForms.delete(form); revisions.set(form,(revisions.get(form)||0)+1);
@@ -448,7 +467,13 @@ el('check-uncertain').onclick=checkUncertainLogin; el('back-to-login').onclick=b
 el('task').elements.project_id.onchange=updateSections;
 el('task').elements.parent_id.onchange=updateParent;
 el('view-list').onclick=()=>switchView('list'); el('view-board').onclick=()=>switchView('board');
-el('workspace-project').onchange=()=>{ if(viewMode==='board' && el('workspace-project').value==='*') viewMode='list'; renderTasks(); };
+el('view-today').onclick=()=>switchView('today');
+el('view-upcoming').onclick=()=>switchView('upcoming');
+el('workspace-project').onchange=()=>{
+  if((viewMode==='board' && el('workspace-project').value==='*') || viewMode==='today' || viewMode==='upcoming') viewMode='list';
+  renderTasks();
+};
+` + planningScript + `
 for(const kind of kinds) {
   const form=el(kind);
   const changed=()=>revisions.set(form,(revisions.get(form)||0)+1);
@@ -459,7 +484,11 @@ for(const kind of kinds) {
     const token={}, generation=epoch, ticket=++noticeSequence, revision=revisions.get(form)||0;
     activeForms.set(form,token); const button=form.querySelector('button'); button.disabled=true;
     const data=new FormData(form), body=Object.fromEntries(data);
-    if(kind==='task') { body.priority=Number(body.priority); body.label_ids=data.getAll('label_ids'); }
+    if(kind==='task') {
+      body.priority=Number(body.priority); body.label_ids=data.getAll('label_ids');
+      for(const name of planningControls) delete body[name];
+      Object.assign(body,planningValues(form));
+    }
     try {
       try { await api('/api/v1/workspace/'+kind+'s','POST',body); }
       catch(error) {
@@ -475,7 +504,7 @@ for(const kind of kinds) {
       }
       if((revisions.get(form)||0)===revision) {
         form.elements[kind==='task'?'title':'name'].value='';
-        if(kind==='task') { form.elements.note.value=''; form.elements.link.value=''; }
+        if(kind==='task') { form.elements.note.value=''; form.elements.link.value=''; clearPlanningFields(form); }
       }
       reportForm(form,token,ticket,generation,'Gespeichert.');
       try { await refresh(generation); }

@@ -127,6 +127,9 @@ func Migrate(db *sql.DB) error {
 	if err := migrateWorkspaceV4(tx); err != nil {
 		return err
 	}
+	if err := migrateWorkspaceV5(tx); err != nil {
+		return err
+	}
 	if _, err := tx.Exec("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)", time.Now().Unix()); err != nil {
 		return err
 	}

@@ -158,7 +158,7 @@ func rejectV2Dependencies(tx *sql.Tx) error {
 
 func rejectTemporaryWorkspaceObjects(tx *sql.Tx) error {
 	var count int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_temp_master WHERE type IN ('table','view') AND lower(name) IN ('tasks','tasks_v2','projects','sections','labels','task_labels','task_states','accounts','sessions','schema_migrations')`).Scan(&count); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_temp_master WHERE type IN ('table','view') AND lower(name) IN ('tasks','tasks_v2','projects','sections','labels','task_labels','task_states','task_plans','accounts','sessions','schema_migrations')`).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {
@@ -230,6 +230,7 @@ type label struct {
 	Name string `json:"name"`
 }
 type taskInput struct {
+	planInput
 	ParentID  string   `json:"parent_id"`
 	ProjectID string   `json:"project_id"`
 	SectionID string   `json:"section_id"`
@@ -254,7 +255,7 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, a account) 
 	}
 	in.Title = strings.TrimSpace(in.Title)
 	in.Link = strings.TrimSpace(in.Link)
-	if !validName(in.Title) || len(in.Note) > 8000 || len(in.Link) > 2000 || !validLink(in.Link) || in.Priority < 0 || in.Priority > 3 || len(in.LabelIDs) > 50 || (in.SectionID != "" && in.ProjectID == "") {
+	if !in.planInput.valid() || !validName(in.Title) || len(in.Note) > 8000 || len(in.Link) > 2000 || !validLink(in.Link) || in.Priority < 0 || in.Priority > 3 || len(in.LabelIDs) > 50 || (in.SectionID != "" && in.ProjectID == "") {
 		writeError(w, 400, "invalid task")
 		return
 	}
@@ -342,6 +343,10 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, a account) 
 			return
 		}
 	}
+	if err := in.planInput.save(r.Context(), tx, id, a.ID); err != nil {
+		writeError(w, 500, "internal error")
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, 500, "internal error")
 		return
@@ -349,5 +354,5 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, a account) 
 	if in.LabelIDs == nil {
 		in.LabelIDs = []string{}
 	}
-	writeJSON(w, 201, task{ID: id, ProjectID: in.ProjectID, SectionID: in.SectionID, Title: in.Title, Note: in.Note, Link: in.Link, Priority: in.Priority, LabelIDs: in.LabelIDs, ParentID: in.ParentID})
+	writeJSON(w, 201, task{taskPlan: in.planInput.values(), ID: id, ProjectID: in.ProjectID, SectionID: in.SectionID, Title: in.Title, Note: in.Note, Link: in.Link, Priority: in.Priority, LabelIDs: in.LabelIDs, ParentID: in.ParentID})
 }

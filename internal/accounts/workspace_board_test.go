@@ -42,7 +42,7 @@ func TestBoardGroupMoveIsolationPersistenceAndRollback(t *testing.T) {
 	otherS := create("sections", map[string]string{"project_id": otherP, "name": "Anderes"}, a)
 	foreignS := create("sections", map[string]string{"project_id": foreignP, "name": "Fremd"}, b)
 	label := create("labels", map[string]string{"name": "Lernen"}, a)
-	root := create("tasks", map[string]any{"title": "GNSS Ex2", "project_id": p, "section_id": source, "note": "Notiz", "link": "https://example.test/aufgabe", "priority": 3, "label_ids": []string{label}}, a)
+	root := create("tasks", map[string]any{"title": "GNSS Ex2", "project_id": p, "section_id": source, "note": "Notiz", "link": "https://example.test/aufgabe", "priority": 3, "label_ids": []string{label}, "estimate_minutes": 120, "remaining_minutes": 45, "wished_day": "2026-11-26", "deadline": map[string]string{"value": "2026-11-27T18:00:00+01:00", "zone": "Europe/Berlin"}}, a)
 	child := create("tasks", map[string]any{"title": "Kind", "parent_id": root, "note": "Kindnotiz", "label_ids": []string{label}}, a)
 	grandchild := create("tasks", map[string]string{"title": "Enkel", "parent_id": child}, a)
 	unrelated := create("tasks", map[string]string{"title": "Andere Aufgabe", "project_id": p, "section_id": source}, a)
