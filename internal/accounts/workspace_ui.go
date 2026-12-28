@@ -13,7 +13,7 @@ func serveWorkspace(w http.ResponseWriter) {
 
 const workspaceHTML = `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aufgaben – lokaler Entwicklungsstand</title>
-<style>body{font:1rem system-ui;max-width:55rem;margin:2rem auto;padding:0 1rem}form{margin:1rem 0;padding:1rem;border:1px solid #aaa}label{display:block;margin:.5rem 0}input,select,textarea,button{font:inherit;max-width:100%}#message{color:#a21}li{white-space:pre-wrap;margin:.5rem 0}</style></head>
+<style>body{font:1rem system-ui;max-width:55rem;margin:2rem auto;padding:0 1rem}form{margin:1rem 0;padding:1rem;border:1px solid #aaa}label{display:block;margin:.5rem 0}input,select,textarea,button{font:inherit;max-width:100%}#message{color:#a21}li{white-space:pre-wrap;margin:.5rem 0}[hidden]{display:none!important}#board{display:flex;gap:1rem;overflow-x:auto;padding:.5rem 0}.board-column{min-width:18rem;max-width:24rem;flex:1;border:1px solid #aaa;padding:.5rem}.board-column ul{padding-left:1rem}.board-card{border:1px solid #bbb;padding:.5rem;list-style:none}.move-form{padding:.5rem;margin:.5rem 0}.view-controls{margin:1rem 0}button,select{min-height:2.75rem}</style></head>
 <body><h1>Aufgaben</h1><p>Lokaler Entwicklungsstand – noch nicht offlinefähig.</p><p id="message" role="status"></p><button id="retry-logout" hidden>Abmeldung erneut versuchen</button>
 <section id="uncertain-login" hidden><p>Die Anmeldeantwort ist unklar. Prüfe ausdrücklich, ob eine Sitzung für das angegebene Konto besteht; es wird nicht erneut angemeldet oder abgemeldet.</p><button id="check-uncertain">Sitzung prüfen</button><button id="back-to-login">Zur Anmeldung</button></section>
 <section id="identity-recovery" hidden><p>Die Sitzung konnte nicht bestätigt werden. Identität erneut prüfen oder abmelden.</p><button id="retry-identity">Identität erneut prüfen</button><button id="logout-recovery">Abmelden</button></section>
@@ -24,11 +24,13 @@ const workspaceHTML = `<!doctype html>
 <form id="section"><h2>Abschnitt anlegen</h2><label>Projekt <select name="project_id" required></select></label><label>Name <input name="name" required maxlength="500"></label><button>Abschnitt speichern</button><p class="form-status" role="status"></p></form>
 <form id="label"><h2>Label anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Label speichern</button><p class="form-status" role="status"></p></form>
 <form id="task"><h2>Aufgabe anlegen</h2><label>Übergeordnete Aufgabe <select name="parent_id"></select></label><p>Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p><label>Projekt oder Eingang <select name="project_id"></select></label><label>Abschnitt <select name="section_id"></select></label><label>Titel <input name="title" required maxlength="500"></label><label>Notiz <textarea name="note" maxlength="8000"></textarea></label><label>Link (http/https) <input name="link" type="url" maxlength="2000"></label><label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label><label>Labels <select name="label_ids" multiple></select></label><button>Aufgabe speichern</button><p class="form-status" role="status"></p></form>
-<h2>Aufgaben</h2><ul id="list"></ul></main><script>
+<h2>Aufgaben</h2><nav class="view-controls" aria-label="Aufgabenansicht"><label>Projektansicht <select id="workspace-project"><option value="*">Alle Aufgaben</option></select></label><button id="view-list" type="button" aria-pressed="true">Liste</button> <button id="view-board" type="button" aria-pressed="false">Board</button></nav><p>Im Projektboard verschiebt das Abschnittsmenü eine Hauptaufgabe mit allen Kindern gemeinsam. Einzelne Kinder bleiben unabhängig erledigbar.</p><section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section><section id="board" aria-label="Projektboard" hidden></section></main><script>
 const el = id => document.getElementById(id), message = el('message');
 const kinds = ['project','section','label','task'];
 const activeForms = new WeakMap(), revisions = new WeakMap();
 const taskWrites = new Map(), taskMessages = new Map();
+const moveTargets = new Map(), moveMessages = new Map(), unlockAfterRefresh = new Map(); // Task ID -> last refresh started before its move answer (Infinity while pending).
+let moveState = null, viewMode = 'list', appliedSnapshots = 0;
 let tasks = [];
 let projects = [], sections = [], labels = [], epoch = 0, refreshSequence = 0, noticeSequence = 0;
 let workspaceAccount = '', loginBusy = false, logoutBusy = false, identityBusy = false, uncertainBusy = false;
@@ -55,8 +57,15 @@ async function api(path,method='GET',body) {
   return r.json();
 }
 function isAccountConflict(error) { return error.status===409 && error.code==='workspace account changed'; }
+function holdPendingMove() {
+  if(moveState && !moveState.answered) {
+    unlockAfterRefresh.set(moveState.id,Infinity);
+    moveMessages.set(moveState.id,'Zuordnung nicht abgeglichen; nach der Antwort Liste neu laden.');
+  }
+}
 function freezeAccount(generation) {
   if(generation!==epoch) return;
+  holdPendingMove();
   ++epoch; ++refreshSequence; ++noticeSequence;
   el('workspace').hidden=true; el('login').hidden=true; el('uncertain-login').hidden=true; el('identity-recovery').hidden=true; el('retry-logout').hidden=true;
   el('account-conflict').hidden=false;
@@ -64,6 +73,7 @@ function freezeAccount(generation) {
 }
 function sessionRecovery(generation) {
   if(generation!==epoch) return;
+  holdPendingMove();
   ++epoch; ++refreshSequence; ++noticeSequence;
   el('workspace').hidden=true; el('login').hidden=true; el('uncertain-login').hidden=true; el('account-conflict').hidden=true; el('retry-logout').hidden=true;
   el('identity-recovery').hidden=false;
@@ -120,28 +130,141 @@ function orderedTasks() {
   for(const t of tasks) if(!seen.has(t.id)) walk(t); // Show corrupted external SQL data rather than loop or hide it.
   return result;
 }
+function taskRow(t,depth) {
+  const li=document.createElement('li'), info=document.createElement('span'), status=document.createElement('strong'), button=document.createElement('button'), feedback=document.createElement('p');
+  li.dataset.taskId=t.id; li.dataset.depth=depth; li.style.marginLeft=Math.min(depth,8)+'rem';
+  const p=projects.find(x=>x.id===t.project_id), s=sections.find(x=>x.id===t.section_id), parent=tasks.find(x=>x.id===t.parent_id);
+  const names=t.label_ids.map(id=>labels.find(x=>x.id===id)?.name||'?').join(', ');
+  info.className='task-info';
+  info.textContent=(p?p.name:'Eingang')+(s?' / '+s.name:'')+': '+t.title+(t.parent_id?'\nUnteraufgabe von: '+(parent?parent.title:'Zuordnung prüfen'):'')+'\nPriorität: '+t.priority+(t.note?'\nNotiz: '+t.note:'')+(t.link?'\nLink: '+t.link:'')+(names?'\nLabels: '+names:'');
+  status.className='task-state'; status.textContent=t.completed?'Erledigt':'Offen';
+  button.type='button'; button.className='task-complete'; button.textContent=t.completed?'Wieder öffnen':'Erledigen'; button.disabled=!!moveState || taskWrites.has(t.id);
+  button.onclick=()=>setCompleted(t.id,!t.completed);
+  feedback.className='task-status'; feedback.setAttribute('role','status'); feedback.textContent=taskMessages.get(t.id)||'';
+  li.append(info,document.createElement('br'),status,document.createTextNode(' '),button,feedback);
+  return li;
+}
+function moveForm(t) {
+  const form=document.createElement('form'), label=document.createElement('label'), select=document.createElement('select'), button=document.createElement('button'), feedback=document.createElement('p');
+  form.className='move-form'; select.name='section_id';
+  options(select,sections.filter(s=>s.project_id===t.project_id),'Ohne Abschnitt');
+  select.value=moveTargets.has(t.id)?moveTargets.get(t.id):t.section_id;
+  if(select.selectedIndex<0) select.value=t.section_id;
+  label.append(document.createTextNode('Zielabschnitt für '+t.title+' und alle Kinder '),select);
+  const blocked=()=>!!moveState || taskWrites.size>0 || unlockAfterRefresh.has(t.id);
+  select.disabled=blocked(); button.type='submit'; button.textContent='Gruppe verschieben';
+  button.disabled=blocked() || select.value===t.section_id;
+  select.onchange=()=>{ moveTargets.set(t.id,select.value); button.disabled=blocked() || select.value===t.section_id; };
+  feedback.className='move-status'; feedback.setAttribute('role','status'); feedback.textContent=moveMessages.get(t.id)||'';
+  form.append(label,button,feedback);
+  form.onsubmit=e=>{ e.preventDefault(); if(!blocked()) moveGroup(t.id,select.value); };
+  return form;
+}
+function switchView(mode) {
+  if(mode==='board' && el('workspace-project').value==='*') {
+    message.textContent='Für das Board bitte ein Projekt oder den Eingang wählen.'; return;
+  }
+  viewMode=mode; renderTasks();
+}
 function renderTasks() {
-  const focused=document.activeElement.closest('#list li')?.dataset.taskId;
-  el('list').replaceChildren();
-  for(const {t,depth} of orderedTasks()) {
-    const li=document.createElement('li'), info=document.createElement('span'), status=document.createElement('strong'), button=document.createElement('button'), feedback=document.createElement('p');
-    li.dataset.taskId=t.id; li.dataset.depth=depth; li.style.marginLeft=Math.min(depth,8)+'rem';
-    const p=projects.find(x=>x.id===t.project_id), s=sections.find(x=>x.id===t.section_id), parent=tasks.find(x=>x.id===t.parent_id);
-    const names=t.label_ids.map(id=>labels.find(x=>x.id===id)?.name||'?').join(', ');
-    info.textContent=(p?p.name:'Eingang')+(s?' / '+s.name:'')+': '+t.title+(t.parent_id?'\nUnteraufgabe von: '+(parent?parent.title:'Zuordnung prüfen'):'')+'\nPriorität: '+t.priority+(t.note?'\nNotiz: '+t.note:'')+(t.link?'\nLink: '+t.link:'')+(names?'\nLabels: '+names:'');
-    status.className='task-state'; status.textContent=t.completed?'Erledigt':'Offen';
-    button.type='button'; button.textContent=t.completed?'Wieder öffnen':'Erledigen'; button.disabled=taskWrites.has(t.id);
-    button.onclick=()=>setCompleted(t.id,!t.completed);
-    feedback.className='task-status'; feedback.setAttribute('role','status'); feedback.textContent=taskMessages.get(t.id)||'';
-    li.append(info,document.createElement('br'),status,document.createTextNode(' '),button,feedback); el('list').append(li);
-    if(focused===t.id) {
-      if(button.disabled) { li.tabIndex=-1; li.focus({preventScroll:true}); }
-      else button.focus({preventScroll:true});
+  const focused=document.activeElement.closest('[data-task-id]')?.dataset.taskId;
+  const focusBoard=!!document.activeElement.closest('#board');
+  const focusClass=document.activeElement.closest('.move-form')?'move-form':'task-complete';
+  const selection=el('workspace-project').value, ordered=orderedTasks();
+  el('list').replaceChildren(); el('board').replaceChildren();
+  for(const {t,depth} of ordered) if(selection==='*' || t.project_id===selection) el('list').append(taskRow(t,depth));
+  const roots=[]; let group=null;
+  for(const item of ordered) {
+    if(item.depth===0) { group={root:item.t,children:[]}; roots.push(group); }
+    else group.children.push(item);
+  }
+  if(selection!=='*') {
+    const columns=[{id:'',name:selection===''?'Eingang':'Ohne Abschnitt'},...sections.filter(s=>s.project_id===selection)];
+    for(const column of columns) {
+      const section=document.createElement('section'), heading=document.createElement('h3'), cards=document.createElement('ul');
+      section.className='board-column'; section.dataset.sectionId=column.id; heading.textContent=column.name;
+      for(const {root,children} of roots) {
+        if(root.project_id!==selection || root.section_id!==column.id) continue;
+        const card=taskRow(root,0); card.className='board-card';
+        if(!root.parent_id && root.project_id) card.append(moveForm(root));
+        const sublist=document.createElement('ul');
+        for(const {t,depth} of children) sublist.append(taskRow(t,depth-1));
+        if(children.length) card.append(sublist);
+        cards.append(card);
+      }
+      section.append(heading,cards); el('board').append(section);
+    }
+  }
+  el('list-view').hidden=viewMode!=='list'; el('board').hidden=viewMode!=='board';
+  el('view-list').setAttribute('aria-pressed',String(viewMode==='list')); el('view-board').setAttribute('aria-pressed',String(viewMode==='board'));
+  if(focused) {
+    const container=focusBoard?el('board'):el('list');
+    const row=Array.from(container.querySelectorAll('[data-task-id]')).find(li=>li.dataset.taskId===focused);
+    if(row) {
+      const control=focusClass==='move-form'?row.querySelector('.move-form select'):row.querySelector('.task-complete');
+      if(control && !control.disabled) control.focus({preventScroll:true});
+      else { row.tabIndex=-1; row.focus({preventScroll:true}); }
     }
   }
 }
+async function moveGroup(id,target) {
+  if(moveState || taskWrites.size || unlockAfterRefresh.has(id)) return;
+  const root=tasks.find(t=>t.id===id);
+  if(!root || root.parent_id || !root.project_id) return;
+  const source={project_id:root.project_id,from_section_id:root.section_id,section_id:target};
+  const token={id,answered:false}, generation=epoch, ticket=++noticeSequence, account=workspaceAccount, snapshot=appliedSnapshots;
+  moveState=token; moveMessages.set(id,'Gruppe wird verschoben …'); renderTasks();
+  function notify(text) {
+    if(moveState!==token || generation!==epoch) return;
+    moveMessages.set(id,text); report(ticket,generation,text);
+    if(generation===epoch) renderTasks();
+  }
+  function acceptAnswer() {
+    if(moveState!==token) return false;
+    token.answered=true;
+    if(generation===epoch) return true;
+    // A recovery GET may already be restoring this same account. Let it
+    // finish, but only a GET started after this answer can unlock the group.
+    unlockAfterRefresh.set(id,refreshSequence);
+    return false;
+  }
+  try {
+    let result;
+    try {
+      result=await api('/api/v1/workspace/tasks/'+encodeURIComponent(id)+'/move','POST',source);
+      if(!result || result.project_id!==source.project_id || result.section_id!==target || !Array.isArray(result.task_ids) || !result.task_ids.includes(id) || !result.task_ids.every(x=>typeof x==='string') || new Set(result.task_ids).size!==result.task_ids.length) throw new Error('Unklare Verschiebeantwort.');
+    } catch(error) {
+      if(!acceptAnswer()) return;
+      if(isAccountConflict(error)) { notify('Nicht verschoben; Konto hat sich geändert.'); freezeAccount(generation); }
+      else if(error.status===401) { notify('Nicht verschoben; Sitzung nicht verfügbar.'); sessionRecovery(generation); }
+      else if([400,403,404,409,415].includes(error.status)) notify('Nicht verschoben (HTTP '+error.status+'). Liste und Zielzuordnung prüfen.');
+      else {
+        // No older in-flight snapshot may unlock an ambiguous move.
+        unlockAfterRefresh.set(id,refreshSequence);
+        notify('Verschiebestatus unklar. Erst die Liste aktualisieren; keine automatische Wiederholung.');
+      }
+      return;
+    }
+    if(!acceptAnswer()) return;
+    ++refreshSequence;
+    // A successful response may describe an older move than a snapshot already
+    // applied while it was buffered. Never overwrite that newer local snapshot.
+    if(snapshot===appliedSnapshots) {
+      const ids=new Set(result.task_ids);
+      for(const t of tasks) if(ids.has(t.id)) t.section_id=target;
+      updateParent();
+    } else unlockAfterRefresh.set(id,refreshSequence); // Applied later does not necessarily mean read later.
+    moveTargets.delete(id); notify('Verschieben bestätigt.');
+    try { await refresh(generation); }
+    catch(error) {
+      notify(unlockAfterRefresh.has(id)?'Verschieben bestätigt; Zuordnung nicht abgeglichen. Bitte Liste aktualisieren.':'Verschieben bestätigt; Liste konnte nicht aktualisiert werden.');
+    }
+  } finally {
+    if(moveState===token) { moveState=null; if(workspaceAccount===account) renderTasks(); }
+  }
+}
 async function setCompleted(id,completed) {
-  if(taskWrites.has(id)) return;
+  if(taskWrites.has(id) || moveState) return;
   const token={}, generation=epoch, ticket=++noticeSequence, account=workspaceAccount;
   taskWrites.set(id,token); taskMessages.set(id,'Speichern …'); renderTasks();
   function notify(text) {
@@ -197,7 +320,13 @@ async function refresh(generation=epoch) {
   }
   if(generation!==epoch || sequence!==refreshSequence) return false;
   const [ps,ss,ls,ts]=result;
-  projects=ps; sections=ss; labels=ls; tasks=ts;
+  projects=ps; sections=ss; labels=ls; tasks=ts; ++appliedSnapshots;
+  for(const [id,lastBeforeAnswer] of unlockAfterRefresh) {
+    if(sequence<=lastBeforeAnswer) continue;
+    moveMessages.set(id,'Liste neu geladen. Zielzuordnung prüfen, bevor du erneut verschiebst.');
+    unlockAfterRefresh.delete(id);
+  }
+  options(el('workspace-project'),[{id:'*',name:'Alle Aufgaben'},{id:'',name:'Eingang'},...projects]);
   options(el('section').elements.project_id,projects);
   options(el('task').elements.project_id,projects,'Eingang');
   options(el('task').elements.parent_id,orderedTasks().map(({t,depth})=>({id:t.id,name:'— '.repeat(Math.min(depth,8))+t.title+(t.completed?' (erledigt)':'')})),'Keine – Hauptaufgabe');
@@ -219,7 +348,12 @@ async function loggedIn(generation=epoch) {
   }
 }
 function clearPrivate() {
-  projects=[]; sections=[]; labels=[]; tasks=[]; taskWrites.clear(); taskMessages.clear(); el('list').replaceChildren();
+  projects=[]; sections=[]; labels=[]; tasks=[]; taskWrites.clear(); taskMessages.clear(); moveState=null;
+  moveTargets.clear(); moveMessages.clear(); unlockAfterRefresh.clear(); viewMode='list';
+  el('list').replaceChildren(); el('board').replaceChildren();
+  options(el('workspace-project'),[{id:'*',name:'Alle Aufgaben'}]); el('workspace-project').value='*';
+  el('list-view').hidden=false; el('board').hidden=true;
+  el('view-list').setAttribute('aria-pressed','true'); el('view-board').setAttribute('aria-pressed','false');
   el('task').elements.project_id.disabled=false; el('task').elements.section_id.disabled=false;
   for(const kind of kinds) {
     const form=el(kind); activeForms.delete(form); revisions.set(form,(revisions.get(form)||0)+1);
@@ -313,6 +447,8 @@ el('retry-identity').onclick=retryIdentity; el('retry-account').onclick=retryAcc
 el('check-uncertain').onclick=checkUncertainLogin; el('back-to-login').onclick=backToLogin;
 el('task').elements.project_id.onchange=updateSections;
 el('task').elements.parent_id.onchange=updateParent;
+el('view-list').onclick=()=>switchView('list'); el('view-board').onclick=()=>switchView('board');
+el('workspace-project').onchange=()=>{ if(viewMode==='board' && el('workspace-project').value==='*') viewMode='list'; renderTasks(); };
 for(const kind of kinds) {
   const form=el(kind);
   const changed=()=>revisions.set(form,(revisions.get(form)||0)+1);

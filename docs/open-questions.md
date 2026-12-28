@@ -34,6 +34,16 @@ Stand: 19.11.2026. Offene Punkte sind keine stillschweigend getroffenen Entschei
 
 **Beantwortet.** Die eigentliche Planung soll vor dem Arbeitstag stattfinden. „Donnerstag, zwei Stunden“ kann als Entwurf gespeichert werden. Als eingeplante Zeit für die Frist zählen konkrete Arbeitsblöcke mit Beginn und Ende. Beim Öffnen von Heute steht der Ablauf bereits fest. Verschieben und Absagen bleiben für Ausnahmen zugänglich. „Block absagen“ wird im Entwurf als Absage dieses Zeitfensters verstanden. Die Aufgabe und ihre Deadline bleiben bestehen. Siehe ADR-010 sowie A-05 und A-08.
 
+### Q-05 — Haupt- und Unteraufgaben im Board verschieben
+
+**Status:** Beantwortet mit Ja. Der Nutzer hat den Vorschlag bestätigt: Hauptaufgabe und alle Unteraufgaben sind eine gemeinsam verschiebbare Einheit, einzelne Kinder werden nicht separat zwischen Spalten verschoben. Bei der Vorbereitung von K09 nach dem lokalen K07-/K08-Commit `ea7fa8e` festgestellt. Bezug: R-03/R-04/R-08; A-03/A-04/A-16; ADR-015.
+
+K08 übernimmt Projekt und Abschnitt des Elternteils nur beim Anlegen. Es gibt noch keine Funktion zum Verschieben und keine bestätigte Regel, ob ein Teilbaum dieselbe Zuordnung behalten muss.
+
+**Bestätigte Entscheidung:** Hauptaufgabe und sämtliche Unteraufgaben bilden für K09 eine gemeinsam verschiebbare Einheit. Beispiel: Wird „GNSS Ex2“ im Board von GNSS nach DeepLearning verschoben, wechseln alle Kinder und weiteren Nachfahren mit; einzelne Unteraufgaben werden in diesem Modell nicht separat zwischen den Spalten verschoben. Nicht gewählt wurde die Alternative unabhängiger Abschnittszuordnungen von Unteraufgaben, deren Elternbeziehung dann auch über Spalten hinweg verständlich sichtbar bleiben müsste.
+
+Die gemeinsame Einheit ist damit bestätigt. Die entsprechende Regel ist in Liste, Board und kontogebundener Transaktion umzusetzen und zu testen; die Nutzerantwort allein ist noch kein Implementierungsnachweis. Die übrigen bestätigten Abnahmekriterien, insbesondere unabhängiger manueller Abschluss, bleiben unverändert.
+
 ## Technische Nachweise
 
 | ID | Zu prüfen | Nachweis für Abschluss | Aktueller Status |
@@ -47,4 +57,4 @@ Die konkreten SMTP-Zugangsdaten, der Festplatten-Mountpunkt und Domain-/Google-K
 
 ## Übergabe
 
-Die [technische Ausarbeitung](technik-v1.md) enthält Entwurfswerte für Terminangaben, Aufwandssummen, Google-Konflikte, Erinnerungen und Sicherungen. Die [Machbarkeitsprüfung](machbarkeit.md) enthält die ausgeführten lokalen Proben sowie Datensatz und Messziel für den Pi. Zum Beginn der Umsetzung ist keine weitere Interviewantwort erforderlich.
+Die [technische Ausarbeitung](technik-v1.md) enthält Entwurfswerte für Terminangaben, Aufwandssummen, Google-Konflikte, Erinnerungen und Sicherungen. Die [Machbarkeitsprüfung](machbarkeit.md) enthält die ausgeführten lokalen Proben sowie Datensatz und Messziel für den Pi. Für den ursprünglichen lokalen Einstieg war keine weitere Interviewantwort erforderlich. Q-05 zur K09-Verschiebelogik ist inzwischen bestätigt; weitere Nutzerantworten sind für diesen lokalen Schritt nicht erforderlich.

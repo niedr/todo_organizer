@@ -8,12 +8,12 @@ const { installCompletionBuffer } = require('./completion-buffer.cjs');
 const taskPath = '/api/v1/workspace/tasks/fixture-task';
 const listPath = '/api/v1/workspace/tasks';
 
-function fixture(fetch) {
+function fixture(fetch, options = {}) {
   const calls = [];
   const window = { fetch: async (...args) => { calls.push(args); return fetch(...args); } };
   const context = vm.createContext({ window, Response });
   // Playwright likewise serializes this function rather than its closure.
-  vm.runInContext('(' + installCompletionBuffer.toString() + ')(' + JSON.stringify({ taskPath }) + ')', context);
+  vm.runInContext('(' + installCompletionBuffer.toString() + ')(' + JSON.stringify({ taskPath, ...options }) + ')', context);
   return { window, calls, state: window.__completionBuffer };
 }
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
@@ -78,6 +78,19 @@ test('propagates the original fetch failure and reports readiness without a stuc
   assert.equal(state.status, null);
   assert.match(state.error, /isolated fetch failure/);
   assert.equal(state.delivered, false);
+  assert.equal(calls.length, 1);
+});
+
+test('also buffers the original JSON response of an explicitly selected POST', async () => {
+  const response = new Response('{"section_id":"target","task_ids":["root","child"]}', { status: 200 });
+  const { window, calls, state } = fixture(() => response, { requestMethod: 'POST' });
+  const pending = window.fetch(taskPath, { method: 'POST' });
+  await nextTurn();
+  assert.equal(state.status, 200);
+  assert.equal(state.count, 1);
+  assert.equal(response.bodyUsed, false);
+  state.release(); assert.equal(await pending, response);
+  assert.deepEqual(await response.json(), { section_id: 'target', task_ids: ['root', 'child'] });
   assert.equal(calls.length, 1);
 });
 

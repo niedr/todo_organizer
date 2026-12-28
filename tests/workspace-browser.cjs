@@ -109,7 +109,7 @@ async function accountTasks(email) {
   const identity = await response.json(), cookie = response.headers.get('set-cookie').split(';')[0];
   const tasks = await fetch(base + '/api/v1/workspace/tasks', { headers: { Cookie: cookie, 'X-Workspace-Account': identity.id } });
   assert.equal(tasks.status, 200);
-  return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed }));
+  return (await tasks.json()).map(task => ({ id: task.id, title: task.title, completed: task.completed, project_id: task.project_id, section_id: task.section_id }));
 }
 
 async function testSubtasks(browser) {
@@ -235,6 +235,276 @@ async function testSubtasks(browser) {
     await page.locator('#reload-list').click(); await state(root.id, false);
     assert.equal(await page.evaluate(() => window.__completionPosts), 1);
   } finally { await context.close(); }
+}
+
+async function testBoardAndGroupMoves(browser) {
+  const context = await browser.newContext(), page = await context.newPage();
+  let failure;
+  try {
+    await page.goto(base); await login(page, 'first@example.test');
+    const form = page.locator('#task');
+    const save = async title => {
+      await form.locator('[name=title]').fill(title); await form.locator('button').click();
+      await page.waitForFunction(() => !document.querySelector('#task button').disabled);
+      const saved = (await workspaceTasks(page)).find(t => t.title === title);
+      assert.ok(saved, title); return saved;
+    };
+    await form.locator('[name=project_id]').selectOption({ label: 'Studium' });
+    await form.locator('[name=section_id]').selectOption({ label: 'GNSS' });
+    await form.locator('[name=note]').fill('Boardnotiz bleibt erhalten');
+    await form.locator('[name=link]').fill('https://example.test/board');
+    await form.locator('[name=priority]').selectOption('3');
+    await form.locator('[name=label_ids]').selectOption({ label: 'Lernen' });
+    const root = await save('GNSS Ex2 K09');
+    await form.locator('[name=parent_id]').selectOption(root.id);
+    const children = [];
+    for (let i = 1; i <= 3; i++) children.push(await save('K09 Kind ' + i));
+    const groupIDs = [root.id, ...children.map(t => t.id)];
+    const card = () => page.locator('#board .board-card[data-task-id="' + root.id + '"]');
+    const row = id => page.locator('#board li[data-task-id="' + id + '"]');
+    const state = async (id, completed) => {
+      await row(id).locator(':scope > .task-state').filter({ hasText: completed ? /^Erledigt$/ : /^Offen$/ }).waitFor();
+      await row(id).locator(':scope > .task-complete:enabled').waitFor();
+    };
+    await page.locator('#workspace-project').selectOption(root.project_id);
+    await page.locator('#view-board').click();
+    await card().waitFor({ state: 'visible' });
+    const sections = await page.evaluate(async () => {
+      const identity = await (await fetch('/api/v1/me')).json();
+      return (await fetch('/api/v1/workspace/sections', { headers: { 'X-Workspace-Account': identity.id } })).json();
+    });
+    // K08 created GNSS; create the second board column through the UI.
+    let target = sections.find(s => s.project_id === root.project_id && s.name === 'DeepLearning');
+    if (!target) {
+      await page.locator('#section [name=project_id]').selectOption(root.project_id);
+      await page.locator('#section [name=name]').fill('DeepLearning');
+      await page.locator('#section button').click();
+      await page.waitForFunction(() => !document.querySelector('#section button').disabled);
+      target = await page.evaluate(async projectID => {
+        const identity = await (await fetch('/api/v1/me')).json();
+        return (await (await fetch('/api/v1/workspace/sections', { headers: { 'X-Workspace-Account': identity.id } })).json()).find(s => s.project_id === projectID && s.name === 'DeepLearning');
+      }, root.project_id);
+    }
+    assert.ok(target);
+    await page.locator('#board .board-column[data-section-id="' + target.id + '"]').waitFor({ state: 'visible' });
+    assert.equal(await card().locator('.move-form').count(), 1);
+    for (const child of children) {
+      assert.equal(await row(child.id).locator('.move-form').count(), 0);
+      await row(child.id).locator(':scope > .task-complete').click();
+      await state(child.id, true); await state(root.id, false);
+    }
+    await row(root.id).locator(':scope > .task-complete').click(); await state(root.id, true);
+    const before = (await workspaceTasks(page)).filter(t => groupIDs.includes(t.id));
+    async function inColumn(sectionID) {
+      await page.locator('#board .board-column[data-section-id="' + sectionID + '"] .board-card[data-task-id="' + root.id + '"]').waitFor({ state: 'visible' });
+    }
+    async function moveTo(sectionID) {
+      await card().locator('.move-form select').selectOption(sectionID);
+      await card().locator('.move-form button').click();
+      await inColumn(sectionID);
+      await card().locator('.move-form select:enabled').waitFor();
+    }
+    await moveTo(target.id);
+    for (const old of before) assert.deepEqual((await workspaceTasks(page)).find(t => t.id === old.id), { ...old, section_id: target.id });
+    await page.locator('#view-list').click();
+    for (const id of groupIDs) {
+      await page.locator('#list li[data-task-id="' + id + '"] .task-state').filter({ hasText: /^Erledigt$/ }).waitFor();
+      assert.match(await page.locator('#list li[data-task-id="' + id + '"] .task-info').innerText(), /Studium \/ DeepLearning/);
+    }
+    await stop(); await start(); await page.reload();
+    await page.locator('#workspace-project').selectOption(root.project_id); await page.locator('#view-board').click();
+    await inColumn(target.id);
+    await moveTo(''); await moveTo(root.section_id);
+
+    // Capture exact move promises and observe rejections immediately.
+    await page.evaluate(() => {
+      const original = window.moveGroup;
+      window.__movePromises = []; window.__moveErrors = [];
+      window.moveGroup = (...args) => {
+        const pending = original(...args); pending.catch(error => { window.__moveErrors.push(String(error)); });
+        window.__movePromises.push(pending); return pending;
+      };
+      const nativeFetch = window.fetch.bind(window);
+      window.__restoreBoardFetch = () => { window.fetch = nativeFetch; };
+      window.fetch = (...args) => {
+        if (window.__failBoardRefresh && String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'GET') {
+          window.__failBoardRefresh = false; return Promise.reject(new Error('isolated move refresh failure'));
+        }
+        return nativeFetch(...args);
+      };
+    });
+    const movePath = '/api/v1/workspace/tasks/' + root.id + '/move';
+    await page.evaluate(installCompletionBuffer, { taskPath: movePath, requestMethod: 'POST' });
+    const delayedIndex = await page.evaluate(() => window.__movePromises.length);
+    await card().locator('.move-form select').selectOption(target.id); await card().locator('.move-form button').click();
+    await page.waitForFunction(() => window.__completionBuffer.ready);
+    assert.equal(await page.evaluate(() => window.__completionBuffer.status), 200);
+    assert.equal(await page.evaluate(() => window.__completionBuffer.count), 1);
+    assert.equal(await page.evaluate(() => window.__movePromises.length), delayedIndex + 1);
+    // Another client moves the group again before the old UI answer arrives.
+    const identity = await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).id);
+    const external = await context.request.post(base + movePath, {
+      headers: { 'X-Workspace-Account': identity },
+      data: { project_id: root.project_id, from_section_id: target.id, section_id: '' },
+    });
+    assert.equal(external.status(), 200);
+    await page.locator('#reload-list').click(); await inColumn('');
+    await page.evaluate(() => { window.__failBoardRefresh = true; });
+    await within(page.evaluate(async index => { window.__completionBuffer.release(); await window.__movePromises[index]; }, delayedIndex), 'delayed move handler ended');
+    await inColumn(''); // old acknowledgement must not overwrite the newer snapshot
+    await card().locator('.move-status').filter({ hasText: 'Verschieben bestätigt; Zuordnung nicht abgeglichen.' }).waitFor();
+    assert.equal(await card().locator('.move-form select').isDisabled(), true);
+    await page.evaluate(() => { window.__completionBuffer.restore(); window.__restoreBoardFetch(); });
+    await page.locator('#reload-list').click(); await inColumn('');
+    await card().locator('.move-form select:enabled').waitFor();
+
+    // A snapshot applied later can also be older data: read before the move,
+    // apply while its answer is buffered, then fail the post-ack refresh.
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      window.__restoreBoardFetch = () => { window.fetch = original; };
+      window.fetch = (...args) => {
+        if (window.__failBoardRefresh && String(args[0]) === '/api/v1/workspace/tasks' && args[1]?.method === 'GET') {
+          window.__failBoardRefresh = false; return Promise.reject(new Error('isolated old-snapshot refresh failure'));
+        }
+        return original(...args);
+      };
+    });
+    await bufferOldRefresh(page, false);
+    await page.evaluate(installCompletionBuffer, { taskPath: movePath, requestMethod: 'POST' });
+    const olderIndex = await page.evaluate(() => window.__movePromises.length);
+    await card().locator('.move-form select').selectOption(root.section_id); await card().locator('.move-form button').click();
+    await page.waitForFunction(() => window.__completionBuffer.ready);
+    assert.equal(await page.evaluate(() => window.__completionBuffer.status), 200);
+    await page.evaluate(() => window.__releaseSameAccountRefresh());
+    await page.waitForFunction(() => window.__sameAccountDone === true);
+    assert.equal(await page.evaluate(() => window.__sameAccountResult), true);
+    assert.equal(await page.evaluate(() => window.__sameAccountError), '');
+    await inColumn('');
+    await page.evaluate(() => { window.__failBoardRefresh = true; });
+    await within(page.evaluate(async index => { window.__completionBuffer.release(); await window.__movePromises[index]; }, olderIndex), 'move with older applied snapshot ended');
+    await inColumn('');
+    assert.equal(await card().locator('.move-form select').isDisabled(), true);
+    await card().locator('.move-status').filter({ hasText: 'Zuordnung nicht abgeglichen.' }).waitFor();
+    await page.evaluate(() => { window.__completionBuffer.restore(); window.__restoreBoardFetch(); });
+    await page.locator('#reload-list').click(); await inColumn(root.section_id);
+    await card().locator('.move-form select:enabled').waitFor();
+
+    // A source-placement conflict is not an account conflict.
+    const movedElsewhere = await context.request.post(base + movePath, {
+      headers: { 'X-Workspace-Account': identity },
+      data: { project_id: root.project_id, from_section_id: root.section_id, section_id: target.id },
+    });
+    assert.equal(movedElsewhere.status(), 200);
+    await card().locator('.move-form select').selectOption(''); await card().locator('.move-form button').click();
+    await card().locator('.move-status').filter({ hasText: 'Nicht verschoben (HTTP 409).' }).waitFor();
+    assert.equal(await page.locator('#account-conflict').isVisible(), false);
+    assert.equal(await page.locator('#workspace').isVisible(), true);
+    await page.locator('#reload-list').click(); await inColumn(target.id);
+    await card().locator('.move-form select:enabled').waitFor();
+
+    // Same-account recovery GET starts before the move answer. Deliver it on
+    // either side of that answer: it must restore the view but never unlock.
+    for (const ackFirst of [false, true]) {
+      const destination = ackFirst ? root.section_id : '';
+      await page.evaluate(installCompletionBuffer, { taskPath: movePath, requestMethod: 'POST' });
+      const recoveryIndex = await page.evaluate(() => window.__movePromises.length);
+      await card().locator('.move-form select').selectOption(destination); await card().locator('.move-form button').click();
+      await page.waitForFunction(() => window.__completionBuffer.ready);
+      assert.equal(await page.evaluate(() => window.__completionBuffer.status), 200);
+      await page.evaluate(() => { window.__completionBuffer.failNextList = true; });
+      await page.locator('#reload-list').click(); await page.locator('#identity-recovery').waitFor({ state: 'visible' });
+      await page.evaluate(() => {
+        const fetchMove = window.fetch;
+        const gate = new Promise(resolve => { window.__releaseRecoveryGET = resolve; });
+        window.__recoveryStatus = null;
+        window.fetch = async (...args) => {
+          if (String(args[0]) !== '/api/v1/workspace/tasks' || args[1]?.method !== 'GET') return fetchMove(...args);
+          window.fetch = fetchMove;
+          const response = await fetchMove(...args);
+          window.__recoveryStatus = response.status;
+          await gate;
+          return response;
+        };
+      });
+      await page.locator('#retry-identity').click();
+      await page.waitForFunction(() => window.__recoveryStatus !== null);
+      assert.equal(await page.evaluate(() => window.__recoveryStatus), 200);
+      assert.equal(await page.locator('#workspace').isVisible(), false);
+      const releaseMove = () => within(page.evaluate(async index => {
+        window.__completionBuffer.release(); await window.__movePromises[index];
+      }, recoveryIndex), 'recovered move handler ended');
+      if (ackFirst) await releaseMove();
+      await page.evaluate(() => window.__releaseRecoveryGET());
+      await inColumn(destination); // no second retry needed
+      if (!ackFirst) await releaseMove();
+      assert.match(await card().locator('.move-status').innerText(), /nach der Antwort Liste neu laden/);
+      assert.equal(await card().locator('.move-form select').isDisabled(), true);
+      assert.equal(await page.evaluate(() => window.__completionBuffer.count), 1);
+      await page.evaluate(() => window.__completionBuffer.restore());
+      await page.locator('#reload-list').click(); await inColumn(destination);
+      await card().locator('.move-form select:enabled').waitFor();
+    }
+
+    // Lost POST answer: keep the move locked until a fresh shared snapshot.
+    await page.evaluate(path => {
+      const original = window.fetch.bind(window); let armed = true;
+      window.__lostMovePosts = 0;
+      window.__restoreLostMove = () => { window.fetch = original; };
+      window.fetch = async (...args) => {
+        if (String(args[0]) === path && args[1]?.method === 'POST') {
+          window.__lostMovePosts++;
+          if (armed) {
+            armed = false; const response = await original(...args);
+            if (!response.ok) throw new Error('move not accepted');
+            await response.arrayBuffer(); throw new Error('isolated lost move response');
+          }
+        }
+        return original(...args);
+      };
+    }, movePath);
+    await card().locator('.move-form select').selectOption(''); await card().locator('.move-form button').click();
+    await card().locator('.move-status').filter({ hasText: 'Verschiebestatus unklar.' }).waitFor();
+    assert.equal(await card().locator('.move-form select').isDisabled(), true);
+    await page.evaluate(({ id, target }) => window.moveGroup(id, target), { id: root.id, target: '' });
+    assert.equal(await page.evaluate(() => window.__lostMovePosts), 1);
+    await page.locator('#reload-list').click(); await inColumn('');
+    await card().locator('.move-form select:enabled').waitFor();
+    assert.equal(await page.evaluate(() => window.__lostMovePosts), 1);
+    await page.evaluate(() => window.__restoreLostMove());
+
+    // A confirmed old move may not touch B's list, filters or global message.
+    const beforeB = await accountTasks('second@example.test');
+    await page.evaluate(installCompletionBuffer, { taskPath: movePath, requestMethod: 'POST' });
+    const oldIndex = await page.evaluate(() => window.__movePromises.length);
+    await card().locator('.move-form select').selectOption(target.id); await card().locator('.move-form button').click();
+    await page.waitForFunction(() => window.__completionBuffer.ready);
+    assert.equal(await page.evaluate(() => window.__completionBuffer.status), 200);
+    assert.equal(await page.evaluate(() => window.__completionBuffer.count), 1);
+    assert.equal(await page.evaluate(() => window.__movePromises.length), oldIndex + 1);
+    await page.locator('#logout').click(); await page.locator('#login').waitFor({ state: 'visible' }); await login(page, 'second@example.test');
+    const message = await page.locator('#message').innerText();
+    await within(page.evaluate(async index => { window.__completionBuffer.release(); await window.__movePromises[index]; }, oldIndex), 'old-account move handler ended');
+    assert.equal(await page.locator('#workspace-project').inputValue(), '*');
+    assert.equal(await page.locator('#workspace-project option').filter({ hasText: /^Studium$/ }).count(), 0);
+    assert.equal(await page.locator('#list li[data-task-id="' + root.id + '"]').count(), 0);
+    assert.equal(await page.locator('#message').innerText(), message);
+    assert.deepEqual(await accountTasks('second@example.test'), beforeB);
+    assert.deepEqual(await page.evaluate(() => window.__moveErrors), []);
+  } catch (error) { failure = error; }
+  finally {
+    try {
+      await within(page.evaluate(async () => {
+        window.__releaseRecoveryGET?.(); window.__completionBuffer?.release(); window.__completionBuffer?.restore(); window.__restoreBoardFetch?.(); window.__restoreLostMove?.();
+        const settled = await Promise.allSettled(window.__movePromises || []);
+        const errors = settled.filter(r => r.status === 'rejected').map(r => r.reason);
+        if (errors.length) throw new AggregateError(errors, 'Board move handlers failed');
+      }), 'board cleanup');
+    } catch (error) { if (failure) console.error('Additional board cleanup failure:', error); else failure = error; }
+    try { await context.close(); }
+    catch (error) { if (failure) console.error('Additional board context failure:', error); else failure = error; }
+  }
+  if (failure) throw failure;
 }
 
 async function testCompletionAccountSwitch(browser) {
@@ -1103,7 +1373,8 @@ async function testLoginRecovery(browser) {
   await testDelayedLoginHeaders(browser);
   await testSubtasks(browser);
   await testCompletionAccountSwitch(browser);
-  console.log('PASS: K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
+  await testBoardAndGroupMoves(browser);
+  console.log('PASS: K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

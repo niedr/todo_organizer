@@ -1,6 +1,6 @@
 # Abnahme und Nachweise
 
-Stand: 20.11.2026. Die Tabelle beschreibt die vollständigen App-Abnahmefälle. Lokale Teilnachweise für Konten, Erfassung und Unteraufgaben stehen in [DONE](../DONE.md), zuletzt K08 einschließlich des vollständigen Nutzer-Host-Browserlaufs (D-18). Daraus folgt keine vollständige Produktabnahme: A-01/A-03/A-04 insgesamt und die weiteren Fach-/Betriebs-/Gerätefälle bleiben offen; A-04 benötigt noch die konsistente Boarddarstellung aus K09.
+Stand: 20.11.2026. Die Tabelle beschreibt die vollständigen App-Abnahmefälle. Die lokalen Nachweise stehen in [DONE](../DONE.md). Der K09-Hostlauf (D-22) belegt den Fachablauf für A-03/A-04 in Chromium: Gruppenwechsel mit Inhaltserhalt und unabhängige Abschlüsse in Board und Liste. Das Menü wurde ohne Drag-and-drop geprüft, nicht per Touch auf realen Geräten. Daraus folgt keine vollständige Produktabnahme; insbesondere bleiben die übrigen Kontenressourcen aus A-01 sowie die Gerätefälle aus A-16 offen.
 
 Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobachtetes Ergebnis sowie bestanden/fehlgeschlagen/nicht ausgeführt. Screenshots ergänzen Prüfungen; sie ersetzen keine Aussage über das beobachtete Verhalten.
 
@@ -8,7 +8,7 @@ Jeder Nachweis nennt Version, Datum, Umgebung, Eingaben, erwartetes und beobacht
 |---|---|---|
 | A-01 | Zwei lokale Konten anlegen und anmelden. Jedes sieht nur eigene Projekte, Aufgaben, Labels, Kalenderverbindungen und E-Mail-Einstellungen. Fremde IDs eröffnen keinen Zugriff. | R-01 |
 | A-02 | Google-Kalender-Verbindung herstellen, trennen und widerrufene Berechtigung behandeln. Lokale Anmeldung und Aufgaben bleiben unabhängig nutzbar. | R-01, R-12 |
-| A-03 | Studium mit GNSS und DeepLearning als Abschnitten anlegen; Aufgaben mit Notizen, Links und Labels erstellen. Boardspalten entsprechen den Abschnitten. Verschieben erhält Inhalte und Zuordnungen. | R-03, R-04, R-19, R-20 |
+| A-03 | Studium mit GNSS und DeepLearning als Abschnitten anlegen; Aufgaben mit Notizen, Links und Labels erstellen. Boardspalten entsprechen den Abschnitten. Verschieben einer Hauptkarte nimmt gemäß Q-05 alle Nachfahren mit; Inhalte, Labels und unabhängige Erledigungszustände bleiben erhalten. Ein Kind kann nicht separat die Spalte wechseln. | R-03, R-04, R-19, R-20 |
 | A-04 | GNSS: Ex2 mit drei Unteraufgaben anlegen. Kinder einzeln erledigen; Hauptaufgabe bleibt offen, bis sie selbst abgehakt wird. Änderungen sind in Liste und Board konsistent. | R-04, R-08 |
 | A-05 | Am Mittwoch für „GNSS Ex2“ den Donnerstag von 10 bis 12 Uhr einplanen. Am Donnerstag um 9 Uhr zeigt Heute diesen Block unmittelbar mit Aufgabe und Uhrzeit. Er lässt sich ohne Planungsdialog öffnen. Beim Verschieben auf 14 Uhr behält der Block seine Dauer. Beim ausdrücklichen Absagen verschwindet der Block aus dem aktiven Tagesplan. Aufgabe, Freitagsfrist und ein separat geplanter zweiter Block bleiben in beiden Fällen erhalten. | R-05, R-06 |
 | A-06 | Aufgabe per Formular und per deutscher Schnelleingabe erfassen. Erkannte Werte vor Speichern sichtbar. Ursprüngliche Schätzung und manuell geänderter Restaufwand bleiben unterscheidbar. | R-07, R-11 |

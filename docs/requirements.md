@@ -1,6 +1,6 @@
 # Anforderungen und vorläufige Festlegungen
 
-Stand: 19.11.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im Interview. R-22 ist ausdrücklich eine vorläufige Präferenz. Technische Ergänzungen stehen getrennt in Architektur und Entscheidungen.
+Stand: 20.11.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im Interview. R-22 ist ausdrücklich eine vorläufige Präferenz. Technische Ergänzungen stehen getrennt in Architektur und Entscheidungen.
 
 ## Version 1
 
@@ -9,7 +9,7 @@ Stand: 19.11.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im 
 | R-01 | Für den Nutzer und wenige bekannte Personen; getrennte private Nutzung und eigene Zugangsdaten. Google-Kalender-Verbindung zusätzlich zur lokalen Anmeldung. | A-01, A-02 |
 | R-02 | Zunächst Browserapp für Computer, iPhone und iPad. Offline ansehen, erfassen, ändern und erledigen; späterer Geräteabgleich. | A-09, A-10, A-16 |
 | R-03 | Eingang, Projekte, Abschnitte, Aufgaben, Unteraufgaben und projektübergreifende Labels. Das bestätigte Uni-Beispiel ist ein Projekt Studium mit Abschnitten je Lehrveranstaltung. | A-03 |
-| R-04 | Listen für Eingang, Heute, kommende Tage und Projekte; zusätzlich Board und Kalender. Im Board sind Lehrveranstaltungsabschnitte die Spalten. | A-03, A-04, A-16 |
+| R-04 | Listen für Eingang, Heute, kommende Tage und Projekte; zusätzlich Board und Kalender. Im Board sind Lehrveranstaltungsabschnitte die Spalten. Hauptaufgabe und sämtliche Unteraufgaben bilden beim Abschnittswechsel eine gemeinsam verschiebbare Einheit; einzelne Kinder werden nicht separat zwischen Spalten verschoben (Q-05). Die Erledigungszustände bleiben unabhängig. | A-03, A-04, A-16 |
 | R-05 | Der Nutzer kann Aufgaben und Unteraufgaben einem Tag vormerken und vor dem Arbeitstag in einem oder mehreren konkreten Zeitfenstern einplanen. Heute zeigt die vorbereiteten Blöcke in zeitlicher Reihenfolge. Der Nutzer kann direkt anfangen und bei Bedarf einen Block verschieben oder absagen. | A-05, A-08 |
 | R-06 | Verbindliche Deadlines und geplante Bearbeitung getrennt behandeln. Neuplanung darf die Deadline nicht verschieben. | A-05, A-07, A-08 |
 | R-07 | Geschätzter Aufwand ist wichtig. Verbleibender Aufwand kann über ein einfaches Feld Noch benötigte Zeit manuell angepasst werden. Keine Arbeitszeitprotokollierung als Voraussetzung. | A-06, A-08, A-18 |

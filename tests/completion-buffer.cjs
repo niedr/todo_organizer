@@ -1,6 +1,6 @@
 // Serialized by Playwright into a page. This holds the real fetch Response,
 // not a Playwright Route: no HTTP headers/cookies are delayed or reconstructed.
-function installCompletionBuffer({ taskPath }) {
+function installCompletionBuffer({ taskPath, requestMethod = 'PATCH' }) {
   const original = window.fetch.bind(window);
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -19,7 +19,7 @@ function installCompletionBuffer({ taskPath }) {
         status: 401, headers: { 'Content-Type': 'application/json' },
       });
     }
-    if (path !== taskPath || method !== 'PATCH') return original(...args);
+    if (path !== taskPath || method !== requestMethod) return original(...args);
     state.count++;
     if (state.count !== 1) return original(...args);
     let response;
