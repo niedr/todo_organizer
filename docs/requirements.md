@@ -1,6 +1,6 @@
 # Anforderungen und vorläufige Festlegungen
 
-Stand: 20.11.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im Interview. R-22 ist ausdrücklich eine vorläufige Präferenz. Technische Ergänzungen stehen getrennt in Architektur und Entscheidungen.
+Stand: 28.12.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im Interview. R-22 ist ausdrücklich eine vorläufige Präferenz. Technische Ergänzungen stehen getrennt in Architektur und Entscheidungen.
 
 ## Version 1
 
@@ -16,7 +16,7 @@ Stand: 20.11.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im 
 | R-08 | Uni-Abgaben werden als Hauptaufgabe erfasst und gegebenenfalls in Unteraufgaben zerlegt. Nach Erledigung der Unteraufgaben hakt der Nutzer die Hauptaufgabe selbst ab. | A-04, A-18 |
 | R-09 | Verpasste Arbeit erscheint heute als neu einzuplanen beziehungsweise neu zuzuteilen. Keine automatische Belegung derselben Uhrzeit am Folgetag. Bestätigte Blöcke werden dabei berücksichtigt; siehe vorläufige Festlegung R-22. Eine fehlende Bestätigung beweist nicht, dass nicht gearbeitet wurde. | A-07, A-18 |
 | R-10 | Dezent warnen, wenn vor einer Deadline zu wenig Arbeitszeit reserviert ist. Ein Wunschtag mit Aufwandsschätzung liefert noch keine reservierten Minuten. Der Hinweis aktualisiert sich bei der Vorausplanung anhand der konkreten Zeitfenster. | A-08 |
-| R-11 | Sowohl strukturierte Auswahlfelder als auch natürlichsprachliche Schnelleingabe, wie Datum, Projekt und Priorität im Eingabetext. | A-06 |
+| R-11 | Aufgaben über ein Formular erfassen. Titel, Projekt, Priorität und Datumsangaben haben eigene Felder. | A-06 |
 | R-12 | Vorhandene Google-Termine in der App sehen. Geplante Aufgabenblöcke übertragen und Zeitverschiebungen in beiden Richtungen übernehmen. Für jede feste Deadline automatisch einen eigenen Eintrag im verbundenen Google Kalender anlegen, auch bei einer Aufgabe ohne Arbeitsblöcke. | A-02, A-11, A-12 |
 | R-13 | Bei widersprüchlichen Änderungen auf mehreren Geräten beide Varianten zeigen; der Nutzer entscheidet. | A-10, A-12 |
 | R-14 | Die App selbst erinnert an feste Abgabefristen. Diese Erinnerung funktioniert auch ohne Google-Verbindung. Hinzu kommen die tägliche E-Mail-Zusammenfassung und bei verbundenem Kalender die Google-Erinnerung. Für Mitteilungen bei geschlossener App ist Google Kalender in Version 1 akzeptiert. | A-11, A-13, A-20 |
