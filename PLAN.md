@@ -1,6 +1,6 @@
 # Plan
 
-Stand 29.12.2026. K06 teilweise, K07 bis K14 lokal umgesetzt. D-27 bis D-29 dokumentieren Planungshinweis, Neuplanung, vorläufige Blockbestätigung und Wochenübersicht. UX-01 hat eine lokal geprüfte Boardansicht nach Nutzervorlage (D-31). UX-02 ergänzt den lokal geprüften Aufgabendialog (D-32). UX-03 ergänzt den eigenen Erstellungsdialog (D-33). Als Nächstes steht bei UX-04 die Freigabe für neue Konten zur Entscheidung. Geräte- und Produktabnahme stehen aus.
+Stand 29.12.2026. K06 teilweise, K07 bis K14 lokal umgesetzt. D-27 bis D-29 dokumentieren Planungshinweis, Neuplanung, vorläufige Blockbestätigung und Wochenübersicht. UX-01 hat eine lokal geprüfte Boardansicht nach Nutzervorlage (D-31). UX-02 ergänzt den lokal geprüften Aufgabendialog (D-32). UX-03 ergänzt den eigenen Erstellungsdialog (D-33). UX-04 ermöglicht nach der Ersteinrichtung die direkte Registrierung ohne Freigabe (D-34/D-35, ADR-023). Neue Passwörter benötigen mindestens sechs Zeichen ohne Emojis. Als Nächstes folgen Rückmeldung und Gerätetests unter UX-01. Geräte- und Produktabnahme stehen aus.
 
 
 ## Ziel

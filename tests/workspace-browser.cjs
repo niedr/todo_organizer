@@ -71,10 +71,10 @@ async function openTaskForm(page) {
   if (!await page.locator('.advanced[open]').count()) await page.locator('.advanced > summary').click();
 }
 
-async function login(page, email, list=true) {
+async function login(page, email, list=true, secret=password) {
   await page.locator('#login [name=email]').fill(email);
-  await page.locator('#login [name=password]').fill(password);
-  await page.locator('#login button').click();
+  await page.locator('#login [name=password]').fill(secret);
+  await page.locator('#login button[type=submit]').click();
   await page.locator('#workspace').waitFor({ state: 'visible' });
   if(list) await openListForms(page);
 }
@@ -86,6 +86,56 @@ async function workspaceTasks(page) {
     if (!response.ok) throw new Error('workspace tasks: ' + response.status);
     return response.json();
   });
+}
+
+async function testRegistration(browser) {
+  const context=await browser.newContext();
+  const page=await context.newPage();
+  page.setDefaultTimeout(6000);
+  const email='new-member@example.test', secret='äÖü#1*';
+  try {
+    await page.goto(base);
+    await page.setViewportSize({width:320,height:640});
+    await page.locator('#open-registration').click();
+    const dialog=page.locator('#registration:modal');
+    assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await dialog.locator('[name=email]').fill(email);
+    assert.equal(await dialog.locator('#password-rule').innerText(),'Mindestens 6 Zeichen.');
+    for(const [value,hint] of [['界界界界界','6 Zeichen'],['ab😀cdef','Emojis']]) {
+      await dialog.locator('[name=password]').fill(value);
+      await dialog.locator('[name=repeat]').fill(value);
+      await dialog.locator('[type=submit]').click();
+      await dialog.locator('[role=status]').filter({hasText:hint}).waitFor();
+    }
+    await dialog.locator('[name=password]').fill(secret);
+    await dialog.locator('[name=repeat]').fill('different');
+    await dialog.locator('[type=submit]').click();
+    await dialog.locator('[role=status]').filter({hasText:'stimmen nicht'}).waitFor();
+    await dialog.locator('[name=repeat]').fill(secret);
+    await dialog.locator('[type=submit]').click();
+    await page.locator('#registration-success').filter({hasText:'Konto erstellt'}).waitFor();
+    assert.equal(await page.locator('#login [name=email]').inputValue(),email);
+    assert.equal(await page.locator('#login [name=password]').inputValue(),'');
+    await page.locator('#open-registration').click();
+    assert.equal(await dialog.locator('[name=password]').inputValue(),'');
+    await dialog.locator('[name=password]').fill(secret);
+    await dialog.locator('[name=repeat]').fill(secret);
+    await dialog.locator('[type=submit]').click();
+    await dialog.locator('[role=status]').filter({hasText:'bereits vergeben'}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1250,height:840});
+    await login(page,email,false,secret);
+    assert.deepEqual(await workspaceTasks(page),[]);
+    await page.locator('#sidebar [data-create=task]').click();
+    await page.locator('#task [name=title]').fill('Privat im neuen Konto');
+    await page.locator('#task button').click();
+    await page.locator('#create-task').waitFor({state:'hidden'});
+    await page.locator('#logout').click();
+    await login(page,email,false,secret);
+    assert.deepEqual((await workspaceTasks(page)).map(t=>t.title),['Privat im neuen Konto']);
+    assert.equal((await accountTasks('first@example.test')).some(t=>t.title==='Privat im neuen Konto'),false);
+    console.log('PASS: direct registration at 320px, sign-in and task isolation');
+  } finally {await context.close();}
 }
 
 async function bufferOldRefresh(page, failOld) {
@@ -1237,7 +1287,7 @@ async function testUncertainLogin(browser) {
     }
     await first.locator('#login [name=email]').fill('first@example.test');
     await first.locator('#login [name=password]').fill(password);
-    await first.locator('#login button').click();
+    await first.locator('#login button[type=submit]').click();
     await first.locator('#uncertain-login').waitFor({ state: 'visible' });
     assert.equal(await first.locator('#login [name=password]').inputValue(), '');
     assert.equal(await first.locator('#workspace').isVisible(), false);
@@ -1289,7 +1339,7 @@ async function testDelayedLoginHeaders(browser) {
     });
     await first.locator('#login [name=email]').fill('first@example.test');
     await first.locator('#login [name=password]').fill(password);
-    await first.locator('#login button').click();
+    await first.locator('#login button[type=submit]').click();
     assert.deepEqual(await buffered, { status: 200, cookie: true });
     assert.equal((await context.cookies(base)).filter(cookie => cookie.name === 'app_session').length, 0);
     await login(second, 'second@example.test');
@@ -1326,7 +1376,7 @@ async function testLoginRecovery(browser) {
       await page.route(endpoint, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"test failure"}' }), { times: 1 });
       await page.locator('#login [name=email]').fill('first@example.test');
       await page.locator('#login [name=password]').fill(password);
-      await page.locator('#login button').click();
+      await page.locator('#login button[type=submit]').click();
       await page.locator('#identity-recovery').waitFor({ state: 'visible' });
       const expectedMessage = failedEndpoint === 'identity' ? 'Sitzung möglicherweise aktiv' : 'Angemeldet; Liste konnte nicht geladen werden';
       await page.locator('#message').filter({ hasText: expectedMessage }).waitFor();
@@ -1373,6 +1423,7 @@ async function testLoginRecovery(browser) {
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox'] });
   console.log('Browser:', browser.version());
+  if(process.argv.includes('--registration')) return await testRegistration(browser);
   if(process.argv.includes('--editor')) return await testTaskEditor(browser);
   if(process.argv.includes('--board')) return await testBoardNavigation(browser);
   if(process.argv.includes('--planning')) {
@@ -1473,9 +1524,9 @@ async function testLoginRecovery(browser) {
   assert.equal(await page.evaluate(() => window.__staleEmail), 'first@example.test');
   await page.locator('#login [name=email]').fill('second@example.test');
   await page.locator('#login [name=password]').fill(password);
-  await page.locator('#login button').click();
+  await page.locator('#login button[type=submit]').click();
   await page.waitForFunction(() => window.__loginBuffered === true);
-  assert.equal(await page.locator('#login button').isDisabled(), true);
+  assert.equal(await page.locator('#login button[type=submit]').isDisabled(), true);
   await page.locator('#login [name=email]').fill('first@example.test');
   await page.locator('#login').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   assert.equal(await page.evaluate(() => window.__loginPosts), 1);
@@ -1782,7 +1833,7 @@ async function testLoginRecovery(browser) {
   await nojsPage.goto(base);
   await nojsPage.locator('#login [name=email]').fill('first@example.test');
   await nojsPage.locator('#login [name=password]').fill(password);
-  await nojsPage.locator('#login button').click();
+  await nojsPage.locator('#login button[type=submit]').click();
   assert.equal(new URL(nojsPage.url()).pathname, '/session');
   assert.equal(new URL(nojsPage.url()).search, '');
   await nojs.close();
@@ -1801,6 +1852,7 @@ async function testLoginRecovery(browser) {
   await testPlanningWeek(browser);
   await testBoardNavigation(browser);
   await testTaskEditor(browser);
+  await testRegistration(browser);
   console.log('PASS: K11 calendar reservations, Today, moving and cancellation; K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);

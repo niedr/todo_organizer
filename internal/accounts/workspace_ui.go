@@ -12,6 +12,12 @@ var planningRules string
 //go:embed fonts/*.woff2
 var fonts embed.FS
 
+//go:embed registration.html
+var registrationHTML string
+
+//go:embed registration.js
+var registrationScript string
+
 //go:embed editor.html
 var editorHTML string
 
@@ -57,7 +63,15 @@ var workspaceHTML = `<!doctype html>
 <section id="uncertain-login" hidden><p>Die Anmeldeantwort ist unklar. Prüfe ausdrücklich, ob eine Sitzung für das angegebene Konto besteht; es wird nicht erneut angemeldet oder abgemeldet.</p><button id="check-uncertain">Sitzung prüfen</button><button id="back-to-login">Zur Anmeldung</button></section>
 <section id="identity-recovery" hidden><p>Die Sitzung konnte nicht bestätigt werden. Identität erneut prüfen oder abmelden.</p><button id="retry-identity">Identität erneut prüfen</button><button id="logout-recovery">Abmelden</button></section>
 <section id="account-conflict" hidden><p>Das Konto hat sich in einem anderen Tab geändert. Der alte Entwurf bleibt in diesem Tab ausgeblendet und wird nicht gesendet. Bitte im anderen Tab wieder das ursprüngliche Konto anmelden und hier erneut prüfen; beim Neuladen geht der Entwurf verloren.</p><button id="retry-account">Ursprüngliches Konto erneut prüfen</button></section>
-<form id="login" method="post" action="/session"><h2>Anmelden</h2><label>E-Mail <input name="email" type="email" required autocomplete="username"></label><label>Passwort <input name="password" type="password" required autocomplete="current-password"></label><button>Anmelden</button></form>
+<form id="login" method="post" action="/session">
+  <h2>Anmelden</h2>
+  <p id="registration-success" role="status"></p>
+  <label>E-Mail <input name="email" type="email" required autocomplete="username"></label>
+  <label>Passwort <input name="password" type="password" required autocomplete="current-password"></label>
+  <button type="submit">Anmelden</button>
+  <button type="button" id="open-registration" aria-haspopup="dialog">Konto erstellen</button>
+</form>
+` + registrationHTML + `
 <div id="workspace" hidden>
 <aside id="sidebar" aria-label="Seitenleiste">
   <div class="user"><span id="avatar"></span><strong id="user-name"></strong>
@@ -498,6 +512,8 @@ async function loggedIn(generation=epoch) {
   const identity=await api('/api/v1/me');
   if(generation!==epoch) return;
   if(workspaceAccount && workspaceAccount!==identity.id) { freezeAccount(generation); return; }
+  registration.close();
+  el('registration-success').textContent='';
   workspaceAccount=identity.id;
   el('user-name').textContent=identity.email.split('@')[0];
   el('avatar').textContent=identity.email.charAt(0).toUpperCase();
@@ -539,7 +555,10 @@ function clearPrivate() {
 el('login').onsubmit=async e=>{
   e.preventDefault();
   if(loginBusy || logoutBusy) return;
-  loginBusy=true; const form=e.target, button=form.querySelector('button'); button.disabled=true;
+  loginBusy=true;
+  el('registration-success').textContent='';
+  const form=e.target, button=form.querySelector('[type=submit]');
+  button.disabled=el('open-registration').disabled=true;
   const generation=++epoch, ticket=++noticeSequence, credentials=Object.fromEntries(new FormData(form));
   let confirmed=false;
   try {
@@ -555,7 +574,7 @@ el('login').onsubmit=async e=>{
       form.elements.password.value=''; el('login').hidden=true; el('uncertain-login').hidden=false;
       report(ticket,generation,'Anmeldeantwort unklar. Sitzung für das angegebene Konto prüfen.');
     }
-  } finally { loginBusy=false; button.disabled=false; }
+  } finally { loginBusy=false; button.disabled=el('open-registration').disabled=false; }
   if(!confirmed || generation!==epoch) return;
   try { await loggedIn(generation); }
   catch(error) { report(ticket,generation,'Sitzung möglicherweise aktiv; Identität erneut prüfen oder abmelden.'); }
@@ -628,7 +647,7 @@ el('workspace-project').onchange=()=>{
   boardFilter='all';
   switchView(viewMode==='board' && projectPicker.value!=='*'?'board':'list');
 };
-` + planningRules + planningScript + calendarScript + navigation + editorScript + `
+` + planningRules + planningScript + calendarScript + navigation + editorScript + registrationScript + `
 for(const kind of kinds) {
   const form=el(kind);
   const changed=()=>revisions.set(form,(revisions.get(form)||0)+1);

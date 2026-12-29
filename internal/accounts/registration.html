@@ -1,0 +1,15 @@
+<dialog id="registration" class="account-dialog" aria-labelledby="registration-heading">
+  <header>
+    <h2 id="registration-heading">Konto erstellen</h2>
+    <button type="button" aria-label="Schließen" data-icon="x"></button>
+  </header>
+  <form method="post" action="/api/v1/register">
+    <p>Dein eigenes Konto für Aufgaben und Projekte im Heimnetz.</p>
+    <label>E-Mail <input type="email" name="email" autocomplete="username" required autofocus></label>
+    <label>Passwort <input type="password" name="password" autocomplete="new-password" aria-describedby="password-rule" required></label>
+    <p id="password-rule">Mindestens 6 Zeichen.</p>
+    <label>Passwort wiederholen <input type="password" name="repeat" autocomplete="new-password" required></label>
+    <p role="status"></p>
+    <button type="submit" class="primary">Konto erstellen</button>
+  </form>
+</dialog>

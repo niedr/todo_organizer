@@ -169,3 +169,15 @@ p:empty,.planning-gap:empty{display:none}
   input,textarea,select{font-size:16px}
   #list>li{margin-left:0!important}
 }
+
+#login button,.account-dialog .primary{min-height:42px;width:100%}
+#open-registration{background:none;color:var(--green)}
+.account-dialog{padding:22px;border-radius:20px;width:min(420px,94vw);max-width:94vw;max-height:94dvh;overflow-wrap:anywhere}
+.account-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.account-dialog header button{border:0;background:none;color:var(--muted);padding:8px}
+.account-dialog form{padding:0;border:0;margin:0}
+.account-dialog p{color:var(--muted);font-size:13px}
+.account-dialog [role=status]:not(:empty){margin:12px 0;color:var(--amber)}
+.account-dialog .primary{margin-top:12px}
+#registration-success:not(:empty){margin-top:12px;color:var(--green)}
+body:has(.account-dialog[open]){overflow:hidden}

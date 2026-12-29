@@ -52,6 +52,6 @@ Für den Heimnetzbetrieb nutzt der Pi ausgehende Abfragen statt eines öffentlic
 
 ## Vorgeschlagene Defaults und Prüfgrenzen
 
-Deutsch, Wochenbeginn Montag, zunächst Europe/Budapest als anpassbare Profilzeitzone. Lokale Konten werden vom Betreiber angelegt; keine offene Registrierung. Diese Defaults sind technische Vorschläge, keine zusätzlichen Interviewzusagen.
+Deutsch, Wochenbeginn Montag, zunächst Europe/Budapest als anpassbare Profilzeitzone. Diese Defaults sind technische Vorschläge, keine zusätzlichen Interviewzusagen. Für lokale Konten gilt die bestätigte direkte Registrierung im Heimnetz nach einmaliger Einrichtung des Betreiberkontos (R-01, ADR-023).
 
 Ressourcen- und Leistungsgrenzen werden anhand eines festgelegten Testdatensatzes auf dem echten Pi gemessen. Die Eignung für 1 GB RAM ist ein Abnahmekriterium und noch nicht bewiesen. Siehe G-01 bis G-04 und A-15.

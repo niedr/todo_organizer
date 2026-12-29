@@ -17,7 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/rivo/uniseg"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -26,7 +28,7 @@ const (
 	accountHeader    = "X-Workspace-Account"
 	sessionAge       = 30 * 24 * time.Hour
 	setupTokenMinLen = 32
-	passwordMin      = 12
+	passwordMin      = 6
 	passwordMax      = 72 // bcrypt's maximum input length in bytes
 )
 
@@ -264,6 +266,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		h.authenticated(w, r, func(w http.ResponseWriter, r *http.Request, a account) {
 			writeJSON(w, http.StatusOK, a)
 		})
+	case "/api/v1/register":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w)
+			return
+		}
+		h.register(w, r)
 	case "/api/v1/accounts":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w)
@@ -432,6 +440,24 @@ func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request, operator
 		writeError(w, http.StatusForbidden, "operator account required")
 		return
 	}
+	h.createUser(w, r)
+}
+
+// Public registration never performs first-time setup or changes a browser session.
+func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+	var initialized bool
+	if err := h.db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM accounts WHERE role='operator' AND operator_slot=1)").Scan(&initialized); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if !initialized {
+		writeError(w, http.StatusForbidden, "initial setup required")
+		return
+	}
+	h.createUser(w, r)
+}
+
+func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	var input credentials
 	if !decodeJSON(w, r, &input) {
 		return
@@ -540,11 +566,23 @@ func validateCredentials(input credentials) error {
 	if err != nil || parsed.Address != email || !strings.Contains(email, "@") {
 		return errors.New("a valid email address is required")
 	}
-	if len([]byte(input.Password)) < passwordMin {
-		return errors.New("password must be at least 12 bytes")
+	return validateNewPassword(input.Password)
+}
+
+//go:generate node generate-emoji.cjs
+
+// Apply the policy only when setting a password. Existing hashes remain usable.
+func validateNewPassword(password string) error {
+	if len(password) > passwordMax {
+		return errors.New("password too long")
 	}
-	if len([]byte(input.Password)) > passwordMax {
-		return errors.New("password must be at most 72 bytes")
+	for _, r := range password {
+		if unicode.Is(passwordEmoji, r) {
+			return errors.New("emoji not supported")
+		}
+	}
+	if uniseg.GraphemeClusterCount(password) < passwordMin {
+		return errors.New("password too short")
 	}
 	return nil
 }

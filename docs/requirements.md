@@ -1,12 +1,12 @@
 # Anforderungen und vorläufige Festlegungen
 
-Stand: 28.12.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im Interview. R-22 ist ausdrücklich eine vorläufige Präferenz. Technische Ergänzungen stehen getrennt in Architektur und Entscheidungen.
+Stand: 29.12.2026. Quelle der folgenden Anforderungen: Antworten des Nutzers im Interview. R-22 ist ausdrücklich eine vorläufige Präferenz. Technische Ergänzungen stehen getrennt in Architektur und Entscheidungen.
 
 ## Version 1
 
 | ID | Bestätigtes Verhalten | Abnahme |
 |---|---|---|
-| R-01 | Für den Nutzer und wenige bekannte Personen; getrennte private Nutzung und eigene Zugangsdaten. Google-Kalender-Verbindung zusätzlich zur lokalen Anmeldung. | A-01, A-02 |
+| R-01 | Für den Nutzer und wenige bekannte Personen; getrennte private Nutzung und eigene Zugangsdaten. Nach der Ersteinrichtung kann sich jeder mit Zugriff auf die App im Heimnetz direkt per E-Mail und Passwort registrieren, ohne Einladung oder Betreiberfreigabe. Neue Passwörter müssen mindestens sechs Zeichen lang sein und dürfen keine Emojis enthalten. Google-Kalender-Verbindung zusätzlich zur lokalen Anmeldung. | A-01, A-02 |
 | R-02 | Zunächst Browserapp für Computer, iPhone und iPad. Offline ansehen, erfassen, ändern und erledigen; späterer Geräteabgleich. | A-09, A-10, A-16 |
 | R-03 | Eingang, Projekte, Abschnitte, Aufgaben, Unteraufgaben und projektübergreifende Labels. Das bestätigte Uni-Beispiel ist ein Projekt Studium mit Abschnitten je Lehrveranstaltung. | A-03 |
 | R-04 | Listen für Eingang, Heute, kommende Tage und Projekte; zusätzlich Board und Kalender. Im Board sind Lehrveranstaltungsabschnitte die Spalten. Hauptaufgabe und sämtliche Unteraufgaben bilden beim Abschnittswechsel eine gemeinsam verschiebbare Einheit; einzelne Kinder werden nicht separat zwischen Spalten verschoben (Q-05). Die Erledigungszustände bleiben unabhängig. | A-03, A-04, A-16 |
