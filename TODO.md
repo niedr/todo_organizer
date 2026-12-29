@@ -19,10 +19,24 @@ Stand 29.12.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die 
 | W-19 | Versandweg auf dem Pi mit einer Testmail prüfen | SMTP-Zugang und Testempfänger des Betreibers | G-04 mit Versandzeit und bestätigtem Empfang protokollieren |
 | W-11 | Tageszusammenfassung umsetzen | W-08, W-19 für den echten Versand | A-13 mit lokalem Zeitplan, Wiederholung und Fehlerbehandlung prüfen |
 | W-12 | Festplattenbackup und isolierte Wiederherstellung umsetzen | Sicherungsziel, W-06 | A-14 einschließlich fehlender Festplatte und beschädigter Sicherung |
-| W-13 | Installation, Updates, Rückweg und Messung auf 1-GB-Pi dokumentieren | W-06 bis W-12, W-16 | A-15; tatsächliche Ressourcenmessungen und Wiederanlauf |
+| W-13 | [Lokale Hosting-Anleitung](HOSTING.md) und Betreiber-Setup auf Linux amd64 geprüft (D-37). Installation, Updates, Rückweg und Messung auf 1-GB-Pi ergänzen | W-06 bis W-12, W-16 | A-15; tatsächliche Ressourcenmessungen und Wiederanlauf |
 | W-14 | Version 1 vollständig abnehmen | W-13, W-20 | Alle A-xx bestanden; Nachweise, bekannte Grenzen und Versionsstand dokumentiert |
 
 ## Späterer Backlog
+
+### W-23 – App über API oder MCP mit KI-Agenten bedienen
+
+- **Ergebnis** – Ein autorisierter Agent kann Aufgaben suchen, lesen, anlegen, bearbeiten, verschieben, erledigen, wieder öffnen und löschen. Projekte, Abschnitte, Labels und Zeitblöcke bei der Planung der Schnittstelle berücksichtigen.
+- **Abhängigkeiten** – Kontentrennung und bestehende Workspace-API (W-06/W-07). Vor der Umsetzung klären, ob eine dokumentierte API, ein MCP-Server oder beides gebraucht wird. Kontogebundene, widerrufbare Zugriffe mit getrennten Rechten für Lesen, Schreiben und Löschen vorsehen. Heimnetzgrenze und Löschschutz beibehalten (R-01/R-03/R-16).
+- **Abschlussnachweis** – Ein Testagent legt in Konto A eine Aufgabe an, findet, ändert, verschiebt, erledigt, öffnet und löscht sie. Die Oberfläche zeigt die Änderungen. In isolierten Tests bleiben fremde Daten aus Konto B, geschützte Aufgaben und Aktionen ohne passende Rechte oder nach Widerruf gesperrt (A-01/A-03/A-04).
+
+### W-24 – Docker Compose als zusätzliche Installationsvariante
+
+- **Ergebnis** – Multi-Stage-Dockerfile für Linux auf AMD64 und ARM64, `compose.yaml`, `.env.example` ohne Zugangsdaten, Healthcheck und automatischer Neustart. Das gesamte SQLite-Datenverzeichnis liegt auf einem persistenten Volume. [HOSTING.md](HOSTING.md) um Ersteinrichtung, Start, Update und Rückkehr zur vorherigen Version ergänzen.
+- **Abhängigkeiten** – Betreiber-Setup und Dateirechte des Go-Dienstes berücksichtigen. Für die Pi-Prüfung die installierte Betriebssystemarchitektur feststellen (W-04) und die Lastmessung mit W-13 abstimmen. Zugriff auf das Heimnetz begrenzen (R-01/R-15/R-16).
+- **Abschlussnachweis** – Auf beiden Architekturen ohne lokal installiertes Go starten und Healthcheck prüfen. Mit isolierten Testdaten Betreiberkonto und Aufgabe anlegen. Nach Neustart, Containerwechsel, Update und geprüftem Rückweg Anmeldung und Datenbestand kontrollieren. Auf dem Pi 4B mit 1 GB RAM Speicherbedarf und Antwortzeiten unter gleicher Last mit dem nativen Betrieb vergleichen (A-01/A-15).
+
+### Weitere Ideen
 
 - Wiederkehrende Aufgaben.
 - Planungsvorschläge; danach automatische Planung.

@@ -24,9 +24,15 @@ Aktuelle Ergänzung: Der Nutzer bevorzugt vorläufig das separate Abhaken von Ar
 
 ## Später
 
+W-23 hält die gewünschte Steuerung durch KI-Agenten über API oder MCP fest. Umfang und Priorität sind noch offen.
+
+W-24 ergänzt den geplanten nativen Betrieb um eine optionale Installation mit Docker Compose für AMD64 und ARM64. Der Ressourcenvergleich auf dem 1-GB-Pi steht aus.
+
 Wiederholungen, Planungsvorschläge, automatische Zeitplanung und Google-Drive-Backups. Anschließend privater VPN-Zugang. Eine öffentliche HTTPS-Erreichbarkeit erfordert eine eigene Sicherheitsbewertung und Priorisierung. Gemeinsame Projekte sind nicht Teil von Version 1.
 
 ## Arbeitsstand
+
+Die [Hosting-Kurzanleitung](HOSTING.md) mit einmaligem Betreiber-Setup wurde auf Linux amd64 geprüft (D-37). Heimnetz-HTTPS und Pi-Nachweis bleiben unter W-03 und W-13 offen.
 
 Der K06-Kontencheckpoint ist committet und mit Go 1.23.1 automatisiert geprüft. K07 enthält isolierte Projekt-/Aufgabenressourcen und einen lokal geprüften Erfassungsablauf einschließlich Formular- und Sitzungs-Race-Regressionen (D-14), aber noch keinen vollständigen A-01-/A-03-Nachweis. W-21/W-22 halten Integritäts- und verbleibende Sitzungsrisiken offen. K08 ergänzt Unteraufgaben und unabhängigen Abschluss; der lokale Auftrag ist mit Go-/Node-Tests und dem vollständigen Nutzer-Host-Browserlauf abgeschlossen (D-18). Der K07-/K08-Codecheckpoint ist als `ea7fa8e` gespeichert (D-19). Q-05 ist bestätigt und mit ADR-016 als gemeinsamer Gruppenwechsel umgesetzt. Der lokale K09-Auftrag ist mit Backend- und Browsernachweisen abgeschlossen (D-20 bis D-22). K10 ist lokal abgeschlossen (D-23/D-24). K11 ist mit A-05 lokal in Chromium geprüft (D-25). Die Oberfläche startet mit Heute. Über die Seitenleiste öffnet ein Projekt direkt sein Board (D-31). K12–K14 siehe D-27 bis D-29. Erstellung und Bearbeitung haben eigene Dialoge (D-32/D-33). Rückmeldung und Gerätetests bleiben in UX-01 offen. Der lokale Fachablauf für A-03/A-04 ist in Chromium geprüft; dies ersetzt keine Geräte- oder Produktabnahme. Der [Fortsetzungspunkt](docs/fortsetzung-k06.md), [TODO](TODO.md) und [DONE](DONE.md) halten Befund und nächsten Schritt fest. Architekturvorschläge bleiben bis zum jeweiligen Nachweis als solche gekennzeichnet.
 
