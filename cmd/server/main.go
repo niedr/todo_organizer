@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -16,15 +18,32 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || (os.Args[1] != "setup" && os.Args[1] != "healthcheck") {
+			return fmt.Errorf("usage: todo [setup|healthcheck]")
+		}
+		if os.Args[1] == "healthcheck" {
+			return healthcheck()
+		}
+	}
 	path := os.Getenv("APP_DB_PATH")
 	if path == "" {
 		path = "./data/app.sqlite"
 	}
 	db, err := openDatabase(path)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer db.Close()
+	if len(os.Args) == 2 {
+		return setup(db)
+	}
 	secureCookie := os.Getenv("APP_COOKIE_SECURE") == "true"
 	setupToken := os.Getenv("APP_SETUP_TOKEN")
 	handler := accounts.NewHandler(db, secureCookie, setupToken)
@@ -40,8 +59,20 @@ func main() {
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	result := make(chan error, 1)
+	go func() { result <- server.ListenAndServe() }()
 	log.Printf("account service listening on %s", addr)
-	log.Fatal(server.ListenAndServe())
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		// Leave time for SQLite to close before Docker's default stop timeout.
+		shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdown)
+	}
 }
 
 func openDatabase(path string) (*sql.DB, error) {

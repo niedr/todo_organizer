@@ -256,3 +256,15 @@ Die App berechnet aus dem aktuellen Kontodatenstand und der Browseruhr je offene
 Eine serverseitige Warteschlange würde für diese Anzeige eine Verbindung voraussetzen. Ein separater Eintrag pro Erinnerung müsste bei jeder Änderung der Aufgabe abgeglichen werden. Die direkte Berechnung holt Erinnerungen offener Aufgaben nach und entfernt sie bei Erledigung. Unter „Fristen“ bleiben alle aktiven Hinweise zugänglich. Die Leiste zeigt bei neu eintreffenden Hinweisen zuerst einen neuen, sonst die nächste Frist oder die zuletzt verpasste. Das Öffnen eines Hinweises verändert die Aufgabe nicht.
 
 Nur die zwei Vorlaufwerte werden im Browser pro Konto gespeichert. Bei gesperrtem Speicher bleiben sie für die Sitzung wirksam. Die Einstellungen werden nicht zwischen Geräten synchronisiert. Die App sendet keine Systemmitteilungen. D-36 dokumentiert die lokale Prüfung. Google-Integration und Gerätemessungen bleiben offen.
+
+## ADR-025 — Docker Compose als zusätzliche Betriebsvariante
+
+29.12.2026, W-24, R-01/R-15/R-16/R-21, Teilbereiche A-01/A-15/A-17. Vom Nutzer gewünschte Option, lokal umgesetzt. Die Wahl der Betriebsart auf dem Pi bleibt offen.
+
+**Kontext und Alternativen.** Der native Dienst bleibt verfügbar. Compose erlaubt ein vorgebautes Image ohne Go-Installation auf dem Zielgerät. Ein Bind-Mount erfordert passende Rechte auf dem Host. Ein einzelnes gemountetes SQLite-File würde die Begleitdateien auslassen.
+
+**Entscheidung.** Der mehrstufige Build erzeugt ein statisches Linux-Programm für AMD64 oder ARM64 mit Zeitzonendaten. Das Laufzeitimage enthält den Dienst und ein vorbereitetes Datenverzeichnis. Der Prozess läuft mit UID/GID 10001, schreibgeschütztem Root-Dateisystem und einem benannten Volume für `/data`. Der Unterordner `store` hat Modus 0700. Compose bindet den Host-Port an 127.0.0.1. Die Ersteinrichtung verwendet lokal die bestehende Prüfung und Transaktion für das einzige Betreiberkonto. Der HTTP-Setup-Pfad bleibt ohne Freigabewert gesperrt.
+
+**Folgen.** Der Healthcheck prüft HTTP und SQLite ohne Kontodaten. Die Neustartregel greift bei Prozessende, ein negativer Healthcheck allein löst keinen Neustart aus. Projektname und Image-Tag gehören zur Betriebskonfiguration. Vor einem Update wird das gestoppte Volume gesichert und in einem eigenen Projekt geprüft. Der [Rückweg](compose.md) verwendet diese Kopie mit dem bisherigen Image. Der Container enthält keine Shell und keine zusätzlichen Dienste.
+
+**Nachweis.** D-39 dokumentiert den lokalen Compose-Test und die ARM64-Emulation. W-04 und W-13 klären Plattform und Ressourcenverbrauch am Gerät.

@@ -4,7 +4,7 @@ Stand 20.11.2026. Anforderungen und technische Übergabe sind dokumentiert. Loka
 
 Persönliche Projekt- und Zeitplanung, an Todoist orientiert. Hauptbeispiel ist die Uni-Organisation: Lehrveranstaltungen, Nachbereitung, Lernen und Abgaben.
 
-**[Hosting und erster Start](HOSTING.md)** · Voraussetzungen, Build, Betreiberkonto und Zugriff im Heimnetz.
+**[Hosting und erster Start](HOSTING.md)** · Docker Compose oder nativer Start, Betreiberkonto und Zugriff im Heimnetz.
 
 ## Einstieg für spätere Agents
 
@@ -21,7 +21,7 @@ Bestätigte Wünsche, technische Vorschläge und noch unbewiesene Annahmen sind 
 
 ## Erster Implementierungsschritt: lokale Konten
 
-Das aktuelle Go-Grundgerüst liegt in `cmd/server` und `internal/accounts`. Es ist ein lokaler Entwicklungsstand, keine installierte oder für das Heimnetz freigegebene App. Voraussetzungen sind Go 1.23 oder neuer und Zugriff auf die Go-Modulabhängigkeiten.
+Das aktuelle Go-Grundgerüst liegt in `cmd/server` und `internal/accounts`. Es ist ein lokaler Entwicklungsstand, keine installierte oder für das Heimnetz freigegebene App. Für den nativen Build brauchst du Go 1.23 oder neuer und Zugriff auf die Go-Modulabhängigkeiten.
 
 ```sh
 go test ./...

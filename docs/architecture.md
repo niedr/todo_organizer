@@ -2,6 +2,10 @@
 
 Stand: 19.11.2026. Status: begründeter technischer Vorschlag; noch keine Implementierung oder Messung. Siehe [Entscheidungen](decisions.md).
 
+## Ergänzung zum Betrieb
+
+Der lokale Go-Dienst läuft auch mit [Docker Compose](compose.md). Ein unprivilegierter Prozess bedient die eingebettete Oberfläche und speichert SQLite samt Begleitdateien im Volume. Der veröffentlichte Port bindet an die Loopback-Adresse des Hosts. [ADR-025](decisions.md) beschreibt den Stand und die noch ausstehende Pi-Prüfung.
+
 ## Zielaufbau
 
 - Responsive, installierbare Browseroberfläche als PWA. Vorschlag: TypeScript und React mit Vite; statische Produktionsdateien werden vom App-Server ausgeliefert.

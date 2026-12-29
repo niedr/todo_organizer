@@ -1,0 +1,12 @@
+**
+!go.mod
+!go.sum
+!cmd/server/*.go
+!internal/accounts/*.go
+!internal/accounts/*.html
+!internal/accounts/*.js
+!internal/accounts/*.css
+!internal/accounts/*.svg
+!internal/accounts/fonts/*.woff2
+!internal/accounts/*.LICENSE
+!internal/accounts/fonts/*.LICENSE

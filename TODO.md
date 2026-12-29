@@ -30,11 +30,11 @@ Stand 29.12.2026. Für einzelne Arbeitsaufträge und ihre Vorgänger gelten die 
 - **Abhängigkeiten** – Kontentrennung und bestehende Workspace-API (W-06/W-07). Vor der Umsetzung klären, ob eine dokumentierte API, ein MCP-Server oder beides gebraucht wird. Kontogebundene, widerrufbare Zugriffe mit getrennten Rechten für Lesen, Schreiben und Löschen vorsehen. Heimnetzgrenze und Löschschutz beibehalten (R-01/R-03/R-16).
 - **Abschlussnachweis** – Ein Testagent legt in Konto A eine Aufgabe an, findet, ändert, verschiebt, erledigt, öffnet und löscht sie. Die Oberfläche zeigt die Änderungen. In isolierten Tests bleiben fremde Daten aus Konto B, geschützte Aufgaben und Aktionen ohne passende Rechte oder nach Widerruf gesperrt (A-01/A-03/A-04).
 
-### W-24 – Docker Compose als zusätzliche Installationsvariante
+### W-24 – Docker Compose auf dem Pi prüfen
 
-- **Ergebnis** – Multi-Stage-Dockerfile für Linux auf AMD64 und ARM64, `compose.yaml`, `.env.example` ohne Zugangsdaten, Healthcheck und automatischer Neustart. Das gesamte SQLite-Datenverzeichnis liegt auf einem persistenten Volume. [HOSTING.md](HOSTING.md) um Ersteinrichtung, Start, Update und Rückkehr zur vorherigen Version ergänzen.
-- **Abhängigkeiten** – Betreiber-Setup und Dateirechte des Go-Dienstes berücksichtigen. Für die Pi-Prüfung die installierte Betriebssystemarchitektur feststellen (W-04) und die Lastmessung mit W-13 abstimmen. Zugriff auf das Heimnetz begrenzen (R-01/R-15/R-16).
-- **Abschlussnachweis** – Auf beiden Architekturen ohne lokal installiertes Go starten und Healthcheck prüfen. Mit isolierten Testdaten Betreiberkonto und Aufgabe anlegen. Nach Neustart, Containerwechsel, Update und geprüftem Rückweg Anmeldung und Datenbestand kontrollieren. Auf dem Pi 4B mit 1 GB RAM Speicherbedarf und Antwortzeiten unter gleicher Last mit dem nativen Betrieb vergleichen (A-01/A-15).
+- **Ergebnis** – Die zusätzliche Installationsvariante läuft auf dem Zielgerät. Eine Messung vergleicht sie mit dem nativen Betrieb (R-01/R-15/R-16/R-21). Die [lokale Umsetzung](DONE.md) ist unter D-39 dokumentiert.
+- **Abhängigkeiten** – Pi 4B mit 1 GB RAM, Betriebssystem und Architektur aus W-04, gleicher Datenbestand und gleiche Last wie in W-13. Das vorgebaute ARM64-Image benötigt ein 64-Bit-System. [Anleitung](docs/compose.md) und ADR-025 beachten.
+- **Abschlussnachweis** – Auf dem Pi ohne Go starten, Healthcheck und automatischen Start nach Systemneustart prüfen. Mit isolierten Testdaten Einrichtung, Anmeldung und Aufgabe nach Containerwechsel, Update und geprüftem Rückweg nachweisen. RAM einschließlich Docker-Dienst und Antwortzeiten für beide Varianten unter gleicher Last protokollieren (A-01/A-15/A-17).
 
 ### Weitere Ideen
 

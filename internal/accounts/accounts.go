@@ -258,6 +258,18 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/healthz":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w)
+			return
+		}
+		var ok int
+		if err := h.db.QueryRowContext(r.Context(), "SELECT 1 FROM accounts LIMIT 1").Scan(&ok); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
 	case "/api/v1/me":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w)
@@ -298,45 +310,13 @@ func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	id, err := randomID()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-
 	ctx := r.Context()
-	tx, err := h.db.BeginTx(ctx, nil)
+	id, err := insertOperator(ctx, h.db, input)
+	if errors.Is(err, errSetupComplete) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	defer tx.Rollback()
-	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM accounts WHERE role = 'operator'").Scan(&count); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if count != 0 {
-		writeError(w, http.StatusConflict, "initial setup is already complete")
-		return
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO accounts
-		(id, email, password_hash, role, created_at, operator_slot)
-		VALUES (?, ?, ?, 'operator', ?, 1)`, id, normalizeEmail(input.Email), string(hash), time.Now().Unix())
-	if err != nil {
-		if isUniqueConstraint(err) {
-			writeError(w, http.StatusConflict, "initial setup is already complete or email is already in use")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -349,6 +329,52 @@ func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+var errSetupComplete = errors.New("initial setup is already complete")
+
+// SetupLocalOperator requires local database access and never issues a session.
+// HTTP setup separately verifies the bootstrap token before using the same insert.
+func SetupLocalOperator(ctx context.Context, db *sql.DB, email, password string) error {
+	input := credentials{Email: email, Password: password}
+	if err := validateCredentials(input); err != nil {
+		return err
+	}
+	_, err := insertOperator(ctx, db, input)
+	return err
+}
+
+func insertOperator(ctx context.Context, db *sql.DB, input credentials) (string, error) {
+	id, err := randomID()
+	if err != nil {
+		return "", err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM accounts WHERE role = 'operator'").Scan(&count); err != nil {
+		return "", err
+	}
+	if count != 0 {
+		return "", errSetupComplete
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts
+		(id, email, password_hash, role, created_at, operator_slot)
+		VALUES (?, ?, ?, 'operator', ?, 1)`, id, normalizeEmail(input.Email), string(hash), time.Now().Unix())
+	if isUniqueConstraint(err) {
+		return "", errSetupComplete
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {

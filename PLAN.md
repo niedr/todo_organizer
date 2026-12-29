@@ -22,11 +22,13 @@ Die Etappen sind keine Einschränkung des bestätigten Version-1-Umfangs. Versio
 
 Aktuelle Ergänzung: Der Nutzer bevorzugt vorläufig das separate Abhaken von Arbeitsblöcken. Die Aufgabe bleibt davon unabhängig offen oder erledigt. Die einfache Wochenübersicht ist für Version 1 bestätigt (Q-02/R-23): Sie summiert die geplante Dauer bestätigter Blöcke und weist diese entsprechend aus.
 
+## Betrieb mit Docker Compose
+
+W-24 ist auf Linux AMD64 lokal umgesetzt und mit isolierten Daten geprüft (D-39, ADR-025). Das ARM64-Programm lief unter QEMU. Als Nächstes folgen die Plattformprüfung W-04 und der Vergleich mit dem nativen Betrieb auf dem Pi 4B mit 1 GB RAM (W-13). Die [Betriebsanleitung](docs/compose.md) enthält den Rückweg über eine separat geprüfte Sicherung.
+
 ## Später
 
 W-23 hält die gewünschte Steuerung durch KI-Agenten über API oder MCP fest. Umfang und Priorität sind noch offen.
-
-W-24 ergänzt den geplanten nativen Betrieb um eine optionale Installation mit Docker Compose für AMD64 und ARM64. Der Ressourcenvergleich auf dem 1-GB-Pi steht aus.
 
 Wiederholungen, Planungsvorschläge, automatische Zeitplanung und Google-Drive-Backups. Anschließend privater VPN-Zugang. Eine öffentliche HTTPS-Erreichbarkeit erfordert eine eigene Sicherheitsbewertung und Priorisierung. Gemeinsame Projekte sind nicht Teil von Version 1.
 
