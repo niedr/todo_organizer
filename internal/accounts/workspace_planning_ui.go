@@ -51,6 +51,7 @@ let dueCount=0;
 function tickPlanning() {
   if(el('workspace').hidden) return;
   if(renderedDay!==localDay(new Date()) || (viewMode==="board" && dueCount!==tasks.filter(overdue).length)) { renderTasks(); return; }
+  renderReminders();
   const ordered=orderedTasks();
   updateGaps(ordered,remainingEffort(ordered));
 }

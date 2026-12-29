@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+//go:embed reminders.html
+var reminderHTML string
+
+//go:embed reminders.js
+var reminderScript string
+
 //go:embed planning.js
 var planningRules string
 
@@ -83,6 +89,7 @@ var workspaceHTML = `<!doctype html>
     <button id="inbox" data-icon="inbox">Eingang <small id="inbox-count"></small></button>
     <button id="view-today" data-icon="calendar-check">Heute <small id="today-count"></small></button>
     <button id="view-upcoming" data-icon="calendar-days">Demnächst</button>
+    <button id="open-reminders" data-icon="bell" aria-haspopup="dialog">Fristen <small id="reminder-count"></small></button>
     <button id="view-calendar" data-icon="calendar-range">Kalender</button>
     <button id="view-week" data-icon="chart-no-axes-column">Woche</button>
   </nav>
@@ -118,6 +125,7 @@ var workspaceHTML = `<!doctype html>
     <div id="searchbar" hidden><input id="query" type="search" aria-label="Aufgaben suchen" placeholder="Titel, Notiz oder Label suchen">
       <button id="end-search" aria-label="Suche schließen" data-icon="x"></button></div>
   </header>
+` + reminderHTML + `
 <details class="creation"><summary>Projekt anlegen</summary><form id="project"><h2>Projekt anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Projekt speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation"><summary>Abschnitt anlegen</summary><form id="section"><h2>Abschnitt anlegen</h2><label>Projekt <select name="project_id" required></select></label><label>Name <input name="name" required maxlength="500"></label><button>Abschnitt speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation"><summary>Label anlegen</summary><form id="label"><h2>Label anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Label speichern</button><p class="form-status" role="status"></p></form></details>
@@ -194,6 +202,7 @@ function holdPendingMove() {
 }
 function freezeAccount(generation) {
   if(generation!==epoch) return;
+  clearReminders();
   createDialog.close();
   suspendEditor();
   holdPendingMove();
@@ -204,6 +213,7 @@ function freezeAccount(generation) {
 }
 function sessionRecovery(generation) {
   if(generation!==epoch) return;
+  clearReminders();
   createDialog.close();
   suspendEditor();
   holdPendingMove();
@@ -365,6 +375,7 @@ function renderTasks() {
   dueCount=tasks.filter(overdue).length;
   updateGaps(ordered,effort);
   renderCalendar(ordered);
+  renderReminders();
   el('list-view').hidden=viewMode==='board' || ['calendar','week'].includes(viewMode); el('board').hidden=viewMode!=='board';
   for(const mode of ['list','board','today','upcoming','calendar','week']) el('view-'+mode).setAttribute('aria-pressed',String(viewMode===mode));
   if(focused) {
@@ -515,13 +526,14 @@ async function loggedIn(generation=epoch) {
   registration.close();
   el('registration-success').textContent='';
   workspaceAccount=identity.id;
+  loadReminderSettings();
   el('user-name').textContent=identity.email.split('@')[0];
   el('avatar').textContent=identity.email.charAt(0).toUpperCase();
   el('login').hidden=true; el('identity-recovery').hidden=false;
   try {
     const applied=await refresh(generation);
     if(generation!==epoch || !applied) return;
-    el('identity-recovery').hidden=true; el('account-conflict').hidden=true; el('workspace').hidden=false; resumeEditor();
+    el('identity-recovery').hidden=true; el('account-conflict').hidden=true; el('workspace').hidden=false; renderReminders(); resumeEditor();
   } catch(error) {
     if(generation===epoch) message.textContent='Angemeldet; Liste konnte nicht geladen werden. Bitte Identität erneut prüfen oder abmelden.';
   }
@@ -531,6 +543,7 @@ function clearPrivate() {
   el('projects').replaceChildren(); el('query').value=''; el('searchbar').hidden=true;
   for(const id of ['user-name','avatar','page-name','summary']) el(id).textContent='';
   for(const details of document.querySelectorAll('details.creation,details.advanced')) details.open=false;
+  clearReminders();
   createDialog.close();
   creationDraft=false;
   el('create-heading').textContent='Aufgabe hinzufügen';
@@ -601,6 +614,7 @@ function backToLogin() {
 }
 async function logout() {
   if(logoutBusy || loginBusy) return;
+  clearReminders();
   logoutBusy=true; const generation=++epoch, ticket=++noticeSequence;
   el('workspace').hidden=true; el('identity-recovery').hidden=true; el('login').hidden=true; el('retry-logout').hidden=true; message.textContent='';
   try {
@@ -626,7 +640,7 @@ async function retryAccount() {
     if(generation!==epoch) return;
     if(identity.id!==workspaceAccount) { message.textContent='Weiterhin ein anderes Konto angemeldet.'; return; }
     const applied=await refresh(generation);
-    if(generation===epoch && applied) { el('account-conflict').hidden=true; el('workspace').hidden=false; resumeEditor(); message.textContent='Ursprüngliches Konto bestätigt.'; }
+    if(generation===epoch && applied) { el('account-conflict').hidden=true; el('workspace').hidden=false; renderReminders(); resumeEditor(); message.textContent='Ursprüngliches Konto bestätigt.'; }
   } catch(error) { if(generation===epoch) message.textContent='Ursprüngliches Konto nicht verfügbar. Bitte im anderen Tab anmelden und erneut prüfen.'; }
   finally { identityBusy=false; }
 }
@@ -647,7 +661,7 @@ el('workspace-project').onchange=()=>{
   boardFilter='all';
   switchView(viewMode==='board' && projectPicker.value!=='*'?'board':'list');
 };
-` + planningRules + planningScript + calendarScript + navigation + editorScript + registrationScript + `
+` + planningRules + planningScript + calendarScript + navigation + editorScript + reminderScript + registrationScript + `
 for(const kind of kinds) {
   const form=el(kind);
   const changed=()=>revisions.set(form,(revisions.get(form)||0)+1);

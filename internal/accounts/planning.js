@@ -72,3 +72,34 @@ function confirmedWeek(blocks, anchor) {
   const items = [...entries.values()].sort((a,b) => a.start_at-b.start_at);
   return {start,end,items,minutes:items.reduce((sum,b) => sum+b.duration_minutes,0)};
 }
+
+// Timed deadlines have an absolute instant. Date-only reminders follow the
+// local calendar, so crossing a DST boundary must not shift the 09:00 alert.
+function deadlineReminders(tasks, now, hours, days) {
+  const active=[];
+  let next=Infinity;
+  for(const task of tasks) {
+    const due=task.deadline;
+    if(task.completed || !due) continue;
+    const limit=deadlineLimit(due);
+    let at;
+    if(due.zone) {
+      at=limit-hours*3600000;
+    } else {
+      const morning=new Date(due.value+'T09:00');
+      morning.setDate(morning.getDate()-days);
+      at=morning.getTime();
+    }
+    if(now<at) {
+      next=Math.min(next,at);
+      continue;
+    }
+    const late=now>=limit;
+    if(!late) next=Math.min(next,limit);
+    active.push({task,limit,late});
+  }
+  // Lead with the next deadline, then the most recently missed one.
+  active.sort((a,b)=>Number(a.late)-Number(b.late) ||
+    (a.late ? b.limit-a.limit : a.limit-b.limit) || a.task.id.localeCompare(b.task.id));
+  return {active,next};
+}

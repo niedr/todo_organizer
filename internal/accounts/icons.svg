@@ -134,4 +134,7 @@
   <circle cx="12" cy="12" r="10" />
   <path d="m16 9-5.5 5.5L8 12" />
 </symbol>
+<symbol id="i-bell" viewBox="0 0 24 24">
+  <path d="M5 10a7 7 0 1 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7ZM10 21h4" />
+</symbol>
 </svg>

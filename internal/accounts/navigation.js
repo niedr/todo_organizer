@@ -31,7 +31,7 @@ narrowScreen.onchange = () => sidebar(!narrowScreen.matches);
 el('show-sidebar').onclick = () => { sidebar(true); el('hide-sidebar').focus(); };
 el('hide-sidebar').onclick = el('shade').onclick = () => { sidebar(false); el('show-sidebar').focus(); };
 document.addEventListener('keydown',e => {
-  if (el('task-dialog').open || createDialog.open) return;
+  if (document.querySelector('dialog[open]')) return;
   if (e.key==='Escape' && !el('workspace').hidden) {
     if (el('content').inert) el('hide-sidebar').click();
     else if (!el('searchbar').hidden) el('end-search').click();

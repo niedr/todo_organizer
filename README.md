@@ -51,6 +51,14 @@ Die Planungsfelder stehen beim Anlegen und über „Bearbeiten“ in Liste und B
 
 „Heute“ und „Kommende Tage“ zeigen offene Aufgaben kontoweit nach Wunschtag oder Fristdatum. Heute verwendet den lokalen Kalendertag des Browsers. Eine Frist mit Uhrzeit wird nach dem Kalendertag ihrer eingegebenen Zone angezeigt. Eine Uhrzeit benötigt eine IANA-Zeitzone und einen UTC-Offset. Der Offset macht die beiden Instanzen einer doppelt vorkommenden Uhrzeit unterscheidbar. Für reine Datumsfristen genügt das Datum. Die Projektliste enthält weiterhin alle Aufgaben des Projekts. Unter „Kalender“ einen Tag auswählen und über „Arbeitsblock planen“ eine Aufgabe, Beginn und Dauer festlegen. „Heute“ zeigt die vorbereiteten Blöcke nach Beginn in der Ortszeit des Browsers. Aufklappen zeigt Notiz und Unteraufgaben. „Verschieben“ übernimmt die Dauer, „Absagen“ gibt das einzelne Zeitfenster frei. API-Details stehen in [ADR-017](docs/decisions.md#adr-017--eigene-planungsfelder-pro-aufgabe).
 
+### Fristerinnerungen
+
+Unter **Fristen** in der Seitenleiste stehen die aktuellen Erinnerungen aus allen Projekten. Die Leiste über der aktuellen Ansicht zeigt den Aufgabentitel und die Frist. Ein Klick auf den Titel öffnet die Aufgabe. Erledigen oder Entfernen der Frist nimmt den Hinweis aus der Liste. Ein Wunschtag allein löst keine Erinnerung aus.
+
+Unter **Fristen → Vorlauf einstellen** kannst du beide Vorläufe ändern. Die App erinnert standardmäßig 24 Stunden vor einer Frist mit Uhrzeit. Ohne Uhrzeit erscheint der Hinweis um 9 Uhr Ortszeit am Vortag. Der Browser speichert die Auswahl pro Konto auf diesem Gerät. Ist der Browserspeicher gesperrt, gilt die Auswahl nur für die Sitzung.
+
+Die Erinnerung funktioniert ohne Arbeitsblock oder Google-Konto. Die geöffnete App kann bereits geladene Aufgaben auch ohne Netz prüfen. Verpasste Erinnerungen zu offenen Aufgaben erscheinen beim nächsten Laden. Bei geschlossener App gibt es keine eigene Push-Mitteilung.
+
 ### Isolierter Browser-Test
 
 `tests/workspace-browser.cjs` erstellt und entfernt eine eigene Testdatenbank unter `$TMPDIR`, startet den Server nur auf Loopback und benötigt Node.js, Go sowie Playwright/Chromium. Beispiel für eine isolierte Installation (Browserdownload erforderlich):

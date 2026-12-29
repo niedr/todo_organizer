@@ -74,3 +74,40 @@ test('midnight DST transition does not shift Monday or date-only cutoff',()=>{
     assert.equal(week.end.getTime(),monday);
   } finally { process.env.TZ='Europe/Berlin'; }
 });
+
+test('A-20: exact threshold, changes, late catch-up and independent completion',()=>{
+  const due={value:'2026-11-27T18:00:00+01:00',zone:'Europe/Berlin'};
+  const task={id:'a',deadline:due,parent_id:'done'};
+  const other={id:'b',deadline:{value:'2026-11-25'}};
+  const items=[{id:'done',deadline:due,completed:true},{id:'wish',wished_day:'2026-11-26'},task,other];
+  const instant=Date.parse(due.value), start=instant-86400000;
+  const at=(now,hours=24)=>rules.deadlineReminders(items,now,hours,1);
+  assert.equal(at(start-1).next,start);
+  assert.equal(at(start-1).active.length,1);
+  assert.equal(at(start,1).active.length,1);
+  assert.deepEqual(Array.from(at(start).active,r=>r.task.id),['a','b']);
+  assert.equal(at(start).next,instant);
+  assert.equal(at(instant-1).active[0].late,false);
+  assert.equal(at(instant).active[0].late,true);
+  assert.equal(at(instant).next,Infinity);
+  task.completed=true;
+  assert.equal(at(instant).active.length,1);
+  task.completed=false;
+  task.deadline={value:'2026-12-10'};
+  assert.equal(at(instant).active.length,1);
+  task.deadline=null;
+  other.completed=true;
+  assert.equal(at(instant).active.length,0);
+});
+
+test('A-20: date-only alerts stay at local 09:00 across both DST changes',()=>{
+  for(const [date,day] of [['2026-03-30','2026-03-28'],['2026-10-26','2026-10-24']]) {
+    const due={value:date}, start=Date.parse(day+'T09:00');
+    const at=now=>rules.deadlineReminders([{id:'d',deadline:due}],now,24,2);
+    assert.equal(at(start-1).active.length,0);
+    assert.equal(at(start-1).next,start);
+    assert.equal(at(start).active.length,1);
+    assert.equal(at(start).next,rules.deadlineLimit(due));
+    assert.equal(at(rules.deadlineLimit(due)).active[0].late,true);
+  }
+});

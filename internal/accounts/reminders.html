@@ -1,0 +1,40 @@
+<section id="reminder-strip" aria-label="Fristerinnerung" aria-live="polite" aria-atomic="true" hidden>
+  <span data-icon="bell"></span>
+  <div>
+    <button id="reminder-task" aria-describedby="reminder-date" aria-haspopup="dialog"></button>
+    <span id="reminder-date"></span>
+  </div>
+  <button id="reminder-all" aria-haspopup="dialog"></button>
+</section>
+<dialog id="reminders" class="account-dialog" aria-labelledby="reminder-heading">
+  <header>
+    <h2 id="reminder-heading">Fristerinnerungen</h2>
+    <button type="button" aria-label="Schließen" data-icon="x" autofocus></button>
+  </header>
+  <p id="reminder-empty">Zurzeit stehen keine Erinnerungen an.</p>
+  <ul id="reminder-list"></ul>
+  <details id="reminder-settings">
+    <summary>Vorlauf einstellen</summary>
+    <label>Fristen mit Uhrzeit
+      <select id="reminder-hours">
+        <option value="1">1 Stunde vorher</option>
+        <option value="3">3 Stunden vorher</option>
+        <option value="6">6 Stunden vorher</option>
+        <option value="12">12 Stunden vorher</option>
+        <option value="24" selected>24 Stunden vorher</option>
+        <option value="48">48 Stunden vorher</option>
+        <option value="72">72 Stunden vorher</option>
+      </select>
+    </label>
+    <label>Fristen ohne Uhrzeit
+      <select id="reminder-days">
+        <option value="0">Am selben Tag um 9 Uhr</option>
+        <option value="1" selected>Am Vortag um 9 Uhr</option>
+        <option value="2">2 Tage vorher um 9 Uhr</option>
+        <option value="7">7 Tage vorher um 9 Uhr</option>
+      </select>
+    </label>
+    <p id="reminder-saved" role="status"></p>
+  </details>
+  <p>Die App erinnert dich, solange sie geöffnet ist. Verpasste Hinweise erscheinen beim nächsten Öffnen.</p>
+</dialog>

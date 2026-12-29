@@ -339,6 +339,88 @@ async function testBoardNavigation(browser) {
   } finally { await context.close(); }
 }
 
+async function testReminders(browser) {
+  const context=await browser.newContext({timezoneId:'Europe/Berlin'});
+  try {
+    const page=await context.newPage();
+    page.setDefaultTimeout(5000);
+    const email='reminders@example.test';
+    const response=await context.request.post(base+'/api/v1/register',{data:{email,password}});
+    assert.equal(response.status(),201);
+    await page.clock.install({time:new Date('2026-11-26T17:58:00+01:00')});
+    await page.clock.pauseAt(new Date('2026-11-26T17:59:50+01:00'));
+    await page.goto(base);
+    await login(page,email,false);
+    const id=await page.evaluate(async()=>{
+      const t=await api('/api/v1/workspace/tasks','POST',{title:'GNSS Ex2',
+        deadline:{value:'2026-11-27T18:00:00+01:00',zone:'Europe/Berlin'}});
+      await refresh();
+      return t.id;
+    });
+    const strip=page.locator('#reminder-strip'), dialog=page.locator('#reminders');
+    assert.equal(await strip.isVisible(),false);
+    assert.equal(await page.evaluate(()=>blocks.length),0);
+    await context.setOffline(true);
+    await page.clock.runFor(9999);
+    assert.equal(await strip.isVisible(),false);
+    await page.clock.runFor(1);
+    await strip.waitFor();
+    assert.match(await strip.innerText(),/GNSS Ex2/);
+    assert.match(await strip.innerText(),/27.11.2026 · 18:00 Uhr/);
+    await page.locator('#reminder-all').click();
+    assert.equal(await dialog.locator('li').count(),1);
+    await dialog.locator('summary').click();
+    await dialog.locator('#reminder-hours').selectOption('1');
+    assert.equal(await strip.isVisible(),false);
+    await page.keyboard.press('Escape');
+    await context.setOffline(false);
+    await page.reload();
+    await page.locator('#workspace').waitFor();
+    assert.equal(await strip.isVisible(),false);
+    await page.locator('#open-reminders').click();
+    assert.equal(await dialog.locator('#reminder-hours').inputValue(),'1');
+    await page.keyboard.press('Escape');
+    await page.clock.setSystemTime(new Date('2026-11-27T17:30:00+01:00'));
+    await page.reload();
+    await strip.waitFor();
+    await page.setViewportSize({width:320,height:640});
+    await page.locator('#reminder-all').click();
+    assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await dialog.locator('li button').click();
+    assert.equal(await page.locator('#plan-editor [name=title]').inputValue(),'GNSS Ex2');
+    await page.locator('#cancel-plan').click();
+    await page.clock.fastForward(30*60000);
+    assert.match(await strip.innerText(),/Überfällig/);
+    await page.evaluate(id=>setCompleted(id,true),id);
+    assert.equal(await strip.isVisible(),false);
+    await page.evaluate(id=>setCompleted(id,false),id);
+    await strip.waitFor();
+    await page.evaluate(async()=>{
+      await api('/api/v1/workspace/tasks','POST',{title:'Nur Datum',deadline:{value:'2026-11-28'}});
+      await refresh();
+    });
+    assert.equal(await page.locator('#reminder-count').innerText(),'2');
+    assert.match(await strip.innerText(),/Nur Datum/);
+    await page.locator('#reminder-task').click();
+    const editor=page.locator('#plan-editor');
+    await editor.locator('[name=deadline_day]').fill('2026-12-10');
+    await editor.locator('[type=submit]').click();
+    await editor.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#reminder-count').innerText(),'1');
+    assert.match(await strip.innerText(),/GNSS Ex2/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.setViewportSize({width:1280,height:840});
+    await page.locator('#logout').click();
+    await page.locator('#login').waitFor();
+    assert.equal(await page.locator('#reminder-list li').count(),0);
+    await login(page,'first@example.test',false);
+    await page.locator('#open-reminders').click();
+    assert.equal(await dialog.locator('#reminder-hours').inputValue(),'24');
+    assert.doesNotMatch(await dialog.innerText(),/Nur Datum|GNSS Ex2$/m);
+    console.log('PASS: A-20 reminder without a block or Google, offline timing, catch-up, completion and account isolation');
+  } finally {await context.close();}
+}
+
 async function testPlanningWeek(browser) {
   const context = await browser.newContext({ timezoneId: 'Europe/Berlin' });
   try {
@@ -1423,6 +1505,7 @@ async function testLoginRecovery(browser) {
 
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox'] });
   console.log('Browser:', browser.version());
+  if(process.argv.includes('--reminders')) return await testReminders(browser);
   if(process.argv.includes('--registration')) return await testRegistration(browser);
   if(process.argv.includes('--editor')) return await testTaskEditor(browser);
   if(process.argv.includes('--board')) return await testBoardNavigation(browser);
@@ -1853,6 +1936,7 @@ async function testLoginRecovery(browser) {
   await testBoardNavigation(browser);
   await testTaskEditor(browser);
   await testRegistration(browser);
+  await testReminders(browser);
   console.log('PASS: K11 calendar reservations, Today, moving and cancellation; K10 planning fields, remaining effort and date views; K09 board/list, atomic group moves and move races; K08 hierarchy, independent completion/reopening, persistence, completion races and account binding; login guards and recovery, multi-label draft, single-flight writes, draft preservation, refresh ordering, ambiguous response, cross-tab account binding, delayed session/login headers, logout retry, reload/restart, JavaScript disabled');
 })().catch(error => {
   console.error(error);
