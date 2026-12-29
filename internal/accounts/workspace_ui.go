@@ -107,7 +107,35 @@ var workspaceHTML = `<!doctype html>
 <details class="creation"><summary>Projekt anlegen</summary><form id="project"><h2>Projekt anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Projekt speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation"><summary>Abschnitt anlegen</summary><form id="section"><h2>Abschnitt anlegen</h2><label>Projekt <select name="project_id" required></select></label><label>Name <input name="name" required maxlength="500"></label><button>Abschnitt speichern</button><p class="form-status" role="status"></p></form></details>
 <details class="creation"><summary>Label anlegen</summary><form id="label"><h2>Label anlegen</h2><label>Name <input name="name" required maxlength="500"></label><button>Label speichern</button><p class="form-status" role="status"></p></form></details>
-<details class="creation task-creation"><summary>Aufgabe hinzufügen</summary><form id="task"><h2>Aufgabe anlegen</h2><label>Titel <input name="title" required maxlength="500" placeholder="Was steht an?"></label><details class="advanced"><summary>Weitere Details</summary><label>Übergeordnete Aufgabe <select name="parent_id"></select></label><p>Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p><label>Projekt oder Eingang <select name="project_id"></select></label><label>Abschnitt <select name="section_id"></select></label><label>Notiz <textarea name="note" maxlength="8000"></textarea></label><label>Link (http/https) <input name="link" type="url" maxlength="2000"></label><label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label><label>Labels <select name="label_ids" multiple></select></label>` + planningFields + `</details><button>Aufgabe speichern</button><p class="form-status" role="status"></p></form></details>
+<dialog id="create-task" aria-labelledby="create-heading">
+  <header>
+    <h2 class="editor-path" id="create-heading">Aufgabe hinzufügen</h2>
+    <button type="button" id="close-create" aria-label="Schließen" data-icon="x"></button>
+  </header>
+  <form id="task" method="post">
+    <div class="create-scroll">
+      <input name="title" required maxlength="500" aria-label="Titel" placeholder="Was steht an?" autofocus>
+      <details class="advanced">
+        <summary>Weitere Details</summary>
+        <div class="create-fields">
+          <label class="wide">Übergeordnete Aufgabe <select name="parent_id"></select></label>
+          <p class="wide">Unteraufgaben übernehmen Projekt und Abschnitt. Jede Aufgabe wird unabhängig manuell erledigt.</p>
+          <label>Projekt oder Eingang <select name="project_id"></select></label>
+          <label>Abschnitt <select name="section_id"></select></label>
+          <label class="wide">Notiz <textarea name="note" maxlength="8000"></textarea></label>
+          <label class="wide">Link (http/https) <input name="link" type="url" maxlength="2000"></label>
+          <label>Priorität <select name="priority"><option value="0">Keine</option><option value="1">Niedrig</option><option value="2">Mittel</option><option value="3">Hoch</option></select></label>
+          <label>Labels <select name="label_ids" multiple></select></label>
+          ` + planningFields + `
+        </div>
+      </details>
+    </div>
+    <footer>
+      <p class="form-status" role="status"></p>
+      <button type="submit" class="primary" data-icon="plus">Aufgabe speichern</button>
+    </footer>
+  </form>
+</dialog>
 ` + calendarHTML + `
 <section id="list-view" aria-label="Aufgabenliste"><ul id="list"></ul></section>
 <section id="board" aria-label="Projektboard" hidden></section>
@@ -152,6 +180,7 @@ function holdPendingMove() {
 }
 function freezeAccount(generation) {
   if(generation!==epoch) return;
+  createDialog.close();
   suspendEditor();
   holdPendingMove();
   ++epoch; ++refreshSequence; ++noticeSequence;
@@ -161,6 +190,7 @@ function freezeAccount(generation) {
 }
 function sessionRecovery(generation) {
   if(generation!==epoch) return;
+  createDialog.close();
   suspendEditor();
   holdPendingMove();
   ++epoch; ++refreshSequence; ++noticeSequence;
@@ -485,7 +515,9 @@ function clearPrivate() {
   el('projects').replaceChildren(); el('query').value=''; el('searchbar').hidden=true;
   for(const id of ['user-name','avatar','page-name','summary']) el(id).textContent='';
   for(const details of document.querySelectorAll('details.creation,details.advanced')) details.open=false;
-  el('task').querySelector('h2').textContent='Aufgabe anlegen';
+  createDialog.close();
+  creationDraft=false;
+  el('create-heading').textContent='Aufgabe hinzufügen';
   closeMobileNav();
   clearCalendar();
   closePlanEditor();
@@ -501,6 +533,7 @@ function clearPrivate() {
     form.querySelector('button').disabled=false; form.querySelector('.form-status').textContent=''; form.reset();
     for(const select of form.querySelectorAll('select')) if(select.name!=='priority') select.replaceChildren();
   }
+  updateDeadlineFields(el('task'));
   el('workspace').hidden=true;
 }
 el('login').onsubmit=async e=>{
@@ -625,8 +658,8 @@ for(const kind of kinds) {
         return;
       }
       if((revisions.get(form)||0)===revision) {
-        form.elements[kind==='task'?'title':'name'].value='';
-        if(kind==='task') { form.elements.note.value=''; form.elements.link.value=''; clearPlanningFields(form); }
+        if(kind==='task') finishCreation();
+        else form.elements.name.value='';
       }
       reportForm(form,token,ticket,generation,'Gespeichert.');
       try { await refresh(generation); }

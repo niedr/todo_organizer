@@ -1,6 +1,6 @@
 # Done
 
-Stand: 20.11.2026.
+Stand: 29.12.2026.
 
 ## Vorliegende Ergebnisse
 
@@ -115,3 +115,7 @@ Der überwiegende Teil der App-Funktionen und die vollständige Abnahme sind noc
   - Linux amd64, Go 1.23.12, umask 022. Build, `go vet ./...`, `go test -count=1 ./...`, Node 20.20.2 `node --test tests/*.test.cjs` und `git diff --check` bestanden. TestEditTaskIsolationAndDelete prüft fremde Konten und Labels, ungültigen Link, Rollback nach simuliertem Schreibfehler, Projektwechsel einschließlich Kind sowie Löschschutz für Kinder, bestätigte und inzwischen geänderte Blöcke.
   - Playwright 1.56.1, Chrome 159.0.8154.112. `node tests/workspace-browser.cjs --editor` und Gesamtlauf bestanden. Aus 90 Restminuten und einer Stunde Reservierung wurden 30 fehlende Minuten. Ein abgehaktes Kind zog mit. Der Änderungsversuch nach externer Titeländerung ließ den Entwurf erhalten. Löschen der Hauptaufgabe mit Kind wurde gesperrt, Einzellöschungen nach Bestätigung gelangen. Dialogbreiten 820, 390 und 320 Pixel geprüft.
   - Fehlgeschlagene Vorläufe betrafen die Checkbox-Prüfung vor dem Serverergebnis, den vom Fußbereich überdeckten Speicherknopf, Überlauf bei 320 Pixeln und einen mehrdeutigen Selektor für Labels. Test wartet auf den gespeicherten Zähler und wählt das Label-Menü gezielt. Dialoginhalt scrollt unabhängig, schmale Felder stehen untereinander. Keine echten Mobilgeräte, kein Pi und kein produktiver Betrieb geprüft. Weiter mit UX-01.
+
+- D-33 / UX-03 (29.12.2026, feature/planning ab 5b43771, R-02/R-03, Teilbereiche A-03/A-06/A-16). Eigener Dialog für „Aufgabe hinzufügen“ aus Seitenleiste, Board und mobiler Werkzeugleiste. Das Titelfeld erhält den Fokus. „Weitere Details“ enthält die bisherigen Zusatzfelder. Escape und × erhalten den Entwurf im offenen Tab einschließlich Projekt und Abschnitt. Ein bestätigter Schreibvorgang schließt den Dialog und setzt die Felder zurück, sofern der Entwurf inzwischen unverändert blieb.
+  - Go 1.23.12 unter Linux amd64. Build, `go vet ./...`, `go test -count=1 ./...`, `node --test tests/*.test.cjs` und `git diff --check` bestanden. Der vollständige Lauf von `node tests/workspace-browser.cjs` mit Chrome 159.0.8154.112 und isolierter SQLite-Datenbank bestand einschließlich Seitenleiste, Board-Plus, mobiler Erfassung bei 320 Pixel Breite, Speichern mit Enter, Entwurfsschutz, Kontowechsel und verspäteter Serverantworten.
+  - Der erste Einzelstart des Boardtests scheiterte am gesperrten Loopback-Port. Die Freigabe für den Einzelstart lief ab. Ein Aufruf des Gesamtlaufs scheiterte vor dem Start an einem Shell-Syntaxfehler. Der korrigierte Gesamtlauf umfasste auch den Boardtest. Echte iPhone-, iPad- und Pi-Prüfungen stehen aus. Weiter mit UX-04, Gerätetests unter UX-01.

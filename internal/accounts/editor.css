@@ -93,3 +93,33 @@ dialog::backdrop{background:#030709b8;backdrop-filter:blur(4px)}
 #task-dialog input[type=time],#task-dialog input[type=date]{padding-inline:6px}
 #task-dialog textarea[name=title],#task-dialog textarea[name=note]{resize:none}
 @supports not (field-sizing:content){#task-dialog textarea[name=note]{resize:vertical}}
+
+/* Task creation keeps the primary action visible while details scroll. */
+body:has(#create-task[open]){overflow:hidden}
+#create-task{width:min(580px,94vw);max-width:94vw;max-height:92dvh;border-radius:20px;padding:0}
+#create-task[open],#task{display:flex;flex-direction:column}
+#create-task>header,#task footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;flex:none}
+#create-task>header{border-bottom:1px solid var(--line)}
+#close-create{padding:6px;color:var(--muted);background:none;border:0}
+#close-create:hover{background:var(--high)}
+#task{min-height:0;margin:0;padding:0;border:0;background:none}
+.create-scroll{padding:18px 22px;overflow:auto;overscroll-behavior:contain}
+#task input[name=title]{font:600 21px/1.45 Rubik;margin:0;background:none;border-color:transparent;padding:4px}
+#task .advanced{margin:14px 0 0}
+#task summary{font-weight:600;padding:5px 0}
+#task summary:hover,#task details[open] summary{color:var(--green)}
+.create-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+.create-fields .wide{grid-column:1/-1}
+.create-fields p{font-size:12px;color:var(--muted)}
+#task label{margin:0;min-width:0}
+#task :disabled{opacity:.6}
+#task footer{border-top:1px solid var(--line);flex-wrap:wrap}
+#task .form-status{margin:0}
+#task .form-status:empty{display:none}
+#task button{margin-left:auto;min-height:40px}
+@media(max-width:600px){
+  #create-task{width:100%;max-width:100%;max-height:96dvh;margin:auto auto 0;border-radius:18px 18px 0 0}
+  .create-fields{grid-template-columns:minmax(0,1fr)}
+  #task :is(select,input,textarea){font-size:16px}
+  #task button{width:100%}
+}

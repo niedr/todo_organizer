@@ -31,40 +31,55 @@ narrowScreen.onchange = () => sidebar(!narrowScreen.matches);
 el('show-sidebar').onclick = () => { sidebar(true); el('hide-sidebar').focus(); };
 el('hide-sidebar').onclick = el('shade').onclick = () => { sidebar(false); el('show-sidebar').focus(); };
 document.addEventListener('keydown',e => {
-  if (el('task-dialog').open) return;
+  if (el('task-dialog').open || createDialog.open) return;
   if (e.key==='Escape' && !el('workspace').hidden) {
     if (el('content').inert) el('hide-sidebar').click();
     else if (!el('searchbar').hidden) el('end-search').click();
   }
 });
 
+const createDialog=el('create-task');
+let creationDraft=false;
+el('close-create').onclick=()=>createDialog.close();
+el('task').addEventListener('input',()=>{ creationDraft=true; });
+el('task').addEventListener('change',updateCreationTitle);
 function updateCreationTitle() {
-  const form=el('task'), f=form.elements;
-  form.querySelector('h2').textContent = 'Aufgabe anlegen · '+
+  const f=el('task').elements;
+  el('create-heading').textContent='Aufgabe hinzufügen · '+
     (f.project_id.selectedOptions[0]?.textContent || 'Eingang')+
     (f.section_id.value?' / '+f.section_id.selectedOptions[0].textContent:'');
 }
-el('task').addEventListener('change',updateCreationTitle);
+function finishCreation() {
+  createDialog.close();
+  const form=el('task');
+  form.reset();
+  form.querySelector('.advanced').open=false;
+  updateDeadlineFields(form);
+  updateParent();
+  creationDraft=false;
+}
 function showCreation(kind,section) {
   closeMobileNav();
-  const form = el(kind);
-  form.closest('details').open = true;
+  const form=el(kind);
   if (kind==='task') {
     const f=form.elements;
-    // Keep an unfinished draft intact even if another module's + was used.
-    if (!activeForms.has(form) && !f.title.value && !f.note.value && !f.link.value &&
-        !f.parent_id.value && !f.label_ids.selectedOptions.length && !Number(f.priority.value) &&
-        !planningControls.some(key=>f[key].value)) {
+    if (!activeForms.has(form) && !creationDraft) {
       f.project_id.value = projectPicker.value==='*'?'':projectPicker.value;
       updateParent();
       f.section_id.value = section || '';
-      form.dispatchEvent(new Event('change'));
+      form.querySelector('.form-status').textContent='';
     }
     updateCreationTitle();
-  } else if (kind==='section' && projectPicker.value && projectPicker.value!=='*' && !form.elements.name.value) {
-    form.elements.project_id.value = projectPicker.value;
+    createDialog.showModal();
+    f.title.focus();
+    form.querySelector('.create-scroll').scrollTop=0;
+    return;
   }
-  form.elements[kind==='task'?'title':'name'].focus();
+  form.closest('details').open = true;
+  if (kind==='section' && projectPicker.value && projectPicker.value!=='*' && !form.elements.name.value) {
+    form.elements.project_id.value=projectPicker.value;
+  }
+  form.elements.name.focus();
   form.closest('details').scrollIntoView({block:'nearest'});
 }
 for (const button of document.querySelectorAll('[data-create]')) {

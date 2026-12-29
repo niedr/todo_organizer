@@ -60,9 +60,14 @@ async function stop() {
 
 async function openListForms(page) {
   await page.locator('#view-list').click();
-  for (const kind of ['project','section','label','task']) {
+  for (const kind of ['project','section','label']) {
     await page.locator('#sidebar [data-create="'+kind+'"]').click();
   }
+}
+
+async function openTaskForm(page) {
+  await page.locator('#sidebar [data-create=task]').click();
+  await page.locator('#create-task:modal').waitFor();
   if (!await page.locator('.advanced[open]').count()) await page.locator('.advanced > summary').click();
 }
 
@@ -249,10 +254,32 @@ async function testBoardNavigation(browser) {
     await page.locator('[data-filter=all]').click();
     const section=columns.filter({has:page.locator('header h2').filter({hasText:/^IntroML$/})});
     await section.locator('header button').click();
-    assert.match(await page.locator('#task h2').innerText(),/Boardprobe .*IntroML/);
+    const dialog=page.locator('#create-task:modal');
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('[name=title]:focus').count(),1);
+    assert.equal(await dialog.locator('details[open]').count(),0);
+    assert.match(await page.locator('#create-heading').innerText(),/Boardprobe .*IntroML/);
     await page.locator('#task [name=title]').fill('Karte aus dem Modul');
-    await page.locator('#task button').click();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('#mobile-add').click();
+    assert.equal(await dialog.locator('[name=title]').inputValue(),'Karte aus dem Modul');
+    assert.match(await dialog.locator('h2').innerText(),/Boardprobe .*IntroML/);
+    await dialog.locator('summary').click();
+    assert.equal(await dialog.locator('.create-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    await dialog.locator('[name=note]').fill('Entwurf im Modul');
+    await dialog.locator('#close-create').click();
+    await page.locator('#mobile-add').click();
+    assert.equal(await dialog.locator('[name=note]').inputValue(),'Entwurf im Modul');
+    await dialog.locator('[name=title]').press('Enter');
+    await dialog.waitFor({state:'hidden'});
     await section.getByText('Karte aus dem Modul',{exact:true}).waitFor();
+    await page.locator('#mobile-add').click();
+    assert.equal(await dialog.locator('[name=title]').inputValue(),'');
+    assert.equal(await dialog.locator('[name=note]').inputValue(),'');
+    assert.equal(await dialog.locator('[name=section_id]').inputValue(),'');
+    assert.equal(await dialog.locator('details[open]').count(),0);
+    await page.keyboard.press('Escape');
     await page.locator('#show-sidebar').click();
     await page.locator('#find').click();
     await page.locator('#query').fill('karte aus dem modul');
@@ -409,11 +436,15 @@ async function testPlanning(browser) {
       await form.locator('button').click();
       await row(title).waitFor();
     }
+    await openTaskForm(page);
     await form.locator('[name=project_id]').selectOption(projectID);
     await create('Plan-Eltern', { wished_day: '2026-11-20', deadline_day: '2026-11-22' });
     const root = (await workspaceTasks(page)).find(t => t.title === 'Plan-Eltern');
+    await openTaskForm(page);
     await form.locator('[name=parent_id]').selectOption(root.id);
     await create('Plan-Kind 1', { estimate_minutes: '35', wished_day: '2026-11-21' });
+    await openTaskForm(page);
+    await form.locator('[name=parent_id]').selectOption(root.id);
     await create('Plan-Kind 2', {});
     const summary = row('Plan-Eltern').locator('.task-plan');
     await summary.filter({ hasText: 'mindestens 35 min (unvollständig)' }).waitFor();
@@ -477,14 +508,16 @@ async function testSubtasks(browser) {
       await row(id).locator('.task-state').filter({ hasText: completed ? /^Erledigt$/ : /^Offen$/ }).waitFor();
       await row(id).locator('.task-complete:enabled').waitFor();
     };
+    await openTaskForm(page);
     await form.locator('[name=project_id]').selectOption({ label: 'Studium' });
     await form.locator('[name=section_id]').selectOption({ label: 'GNSS' });
     const parent = await save('GNSS Ex2 K08');
-    await form.locator('[name=parent_id]').selectOption(parent.id);
-    assert.equal(await form.locator('[name=project_id]').isDisabled(), true);
-    assert.equal(await form.locator('[name=section_id]').isDisabled(), true);
     const children = [];
     for (let i = 1; i <= 3; i++) {
+      await openTaskForm(page);
+      await form.locator('[name=parent_id]').selectOption(parent.id);
+      assert.equal(await form.locator('[name=project_id]').isDisabled(), true);
+      assert.equal(await form.locator('[name=section_id]').isDisabled(), true);
       const child = await save('K08 Aufgabe ' + i);
       assert.equal(child.parent_id, parent.id);
       assert.equal(child.project_id, parent.project_id);
@@ -507,6 +540,7 @@ async function testSubtasks(browser) {
     await state(parent.id, true); await state(children[0].id, false); await state(children[1].id, true);
 
     // Explicitly leaving the parent selection creates a root, not another child.
+    await openTaskForm(page);
     await form.locator('[name=parent_id]').selectOption(children[0].id);
     await form.locator('[name=parent_id]').selectOption('');
     assert.equal(await form.locator('[name=project_id]').isDisabled(), false);
@@ -595,6 +629,7 @@ async function testBoardAndGroupMoves(browser) {
       const saved = (await workspaceTasks(page)).find(t => t.title === title);
       assert.ok(saved, title); return saved;
     };
+    await openTaskForm(page);
     await form.locator('[name=project_id]').selectOption({ label: 'Studium' });
     await form.locator('[name=section_id]').selectOption({ label: 'GNSS' });
     await form.locator('[name=note]').fill('Boardnotiz bleibt erhalten');
@@ -602,9 +637,12 @@ async function testBoardAndGroupMoves(browser) {
     await form.locator('[name=priority]').selectOption('3');
     await form.locator('[name=label_ids]').selectOption({ label: 'Lernen' });
     const root = await save('GNSS Ex2 K09');
-    await form.locator('[name=parent_id]').selectOption(root.id);
     const children = [];
-    for (let i = 1; i <= 3; i++) children.push(await save('K09 Kind ' + i));
+    for (let i = 1; i <= 3; i++) {
+      await openTaskForm(page);
+      await form.locator('[name=parent_id]').selectOption(root.id);
+      children.push(await save('K09 Kind ' + i));
+    }
     const groupIDs = [root.id, ...children.map(t => t.id)];
     const card = () => page.locator('#board .board-card[data-task-id="' + root.id + '"]');
     const row = id => page.locator('#board li[data-task-id="' + id + '"]');
@@ -954,9 +992,11 @@ async function testCrossTabAccountBinding(browser) {
   const context = await browser.newContext(), first = await context.newPage();
   await first.goto(base);
   await login(first, 'first@example.test');
+  await openTaskForm(first);
   await first.locator('#task [name=title]').fill('Alter Eingangsentwurf');
   assert.equal(await first.locator('#task [name=project_id]').inputValue(), '');
   assert.equal(await first.locator('#task [name=label_ids]').evaluate(select => select.selectedOptions.length), 0);
+  await first.locator('#close-create').click();
 
   const second = await context.newPage();
   await second.goto(base);
@@ -988,6 +1028,7 @@ async function testCrossTabAccountBinding(browser) {
   await second.locator('#login').waitFor({ state: 'visible' });
   await login(second, 'second@example.test');
   const postConflict = first.waitForResponse(response => response.url().endsWith('/api/v1/workspace/tasks') && response.request().method() === 'POST');
+  await openTaskForm(first);
   await first.locator('#task button').click();
   assert.equal((await postConflict).status(), 409);
   await first.locator('#account-conflict').waitFor({ state: 'visible' });
@@ -1006,7 +1047,9 @@ async function testMixedRefreshFailure(browser) {
   try {
     await first.goto(base);
     await login(first, 'first@example.test');
+    await openTaskForm(first);
     await first.locator('#task [name=title]').fill('Entwurf bei gemischtem Fehler');
+    await first.locator('#close-create').click();
     const second = await context.newPage();
     await second.goto(base);
     await second.locator('#workspace').waitFor({ state: 'visible' });
@@ -1077,6 +1120,7 @@ async function testPendingResultAcrossConflict(browser) {
       return original(...args);
     };
   }, failResponse);
+  await openTaskForm(first);
   await first.locator('#task [name=title]').fill(title);
   await first.locator('#task button').click();
   await first.waitForFunction(() => window.__unclearBuffered === true);
@@ -1086,6 +1130,7 @@ async function testPendingResultAcrossConflict(browser) {
   await second.locator('#logout').click();
   await second.locator('#login').waitFor({ state: 'visible' });
   await login(second, 'second@example.test');
+  await first.locator('#close-create').click();
   await first.locator('#reload-list').click();
   await first.locator('#account-conflict').waitFor({ state: 'visible' });
   await first.evaluate(async () => { window.__releaseUnclear(); await window.__pendingSubmit; });
@@ -1248,6 +1293,7 @@ async function testDelayedLoginHeaders(browser) {
     assert.deepEqual(await buffered, { status: 200, cookie: true });
     assert.equal((await context.cookies(base)).filter(cookie => cookie.name === 'app_session').length, 0);
     await login(second, 'second@example.test');
+    await openTaskForm(second);
     await second.locator('#task [name=title]').fill('B Entwurf bei spätem A-Login');
     assert.equal(await second.evaluate(async () => (await (await fetch('/api/v1/me')).json()).email), 'second@example.test');
     release();
@@ -1450,16 +1496,20 @@ async function testLoginRecovery(browser) {
   await page.locator('#section [name=project_id]').selectOption({ label: 'Studium' });
   await page.locator('#section [name=name]').fill('GNSS');
   await page.locator('#section button').click();
+  await openTaskForm(page);
   await page.locator('#task [name=project_id]').selectOption({ label: 'Studium' });
   await page.locator('#task [name=section_id] option').getByText('GNSS').waitFor({ state: 'attached' });
   await page.locator('#task [name=section_id]').selectOption({ label: 'GNSS' });
+  await page.locator('#close-create').click();
   await page.locator('#label [name=name]').fill('Lernen');
   await page.locator('#label button').click();
   await page.locator('#task [name=label_ids] option').getByText('Lernen').waitFor({ state: 'attached' });
   await page.locator('#label [name=name]').fill('Prüfung');
   await page.locator('#label button').click();
   await page.locator('#task [name=label_ids] option').getByText('Prüfung').waitFor({ state: 'attached' });
+  await openTaskForm(page);
   await page.locator('#task [name=label_ids]').selectOption([{ label: 'Lernen' }, { label: 'Prüfung' }]);
+  await page.locator('#close-create').click();
   await page.locator('#label [name=name]').fill('Zusätzlich');
   await page.locator('#label button').click();
   await page.locator('#task [name=label_ids] option').getByText('Zusätzlich').waitFor({ state: 'attached' });
@@ -1469,6 +1519,7 @@ async function testLoginRecovery(browser) {
   await page.locator('#label .form-status').filter({ hasText: 'Nicht gespeichert (HTTP 409).' }).waitFor();
   assert.equal(await page.locator('#workspace').isVisible(), true);
   assert.equal(await page.locator('#account-conflict').isVisible(), false);
+  await openTaskForm(page);
   await page.locator('#task [name=title]').fill('Ex2');
   await page.locator('#task [name=note]').fill('Notiz A');
   await page.locator('#task [name=link]').fill('https://example.test/a');
@@ -1499,6 +1550,7 @@ async function testLoginRecovery(browser) {
       return original(...args);
     };
   });
+  await openTaskForm(page);
   await page.locator('#task [name=title]').fill('Erste Aufgabe');
   await page.locator('#task [name=note]').fill('Gespeicherte Notiz');
   await page.locator('#task [name=link]').fill('https://example.test/erste');
@@ -1535,6 +1587,7 @@ async function testLoginRecovery(browser) {
   for (const failOld of [false, true]) {
     await bufferOldRefresh(page, failOld);
     const title = failOld ? 'Neu trotz altem Fehler' : 'Neu trotz alter Liste';
+    await openTaskForm(page);
     await page.locator('#task [name=title]').fill(title);
     await page.locator('#task button').click();
     await page.locator('#list').getByText(title, { exact: false }).waitFor();
@@ -1565,9 +1618,10 @@ async function testLoginRecovery(browser) {
       return original(...args);
     };
   });
+  await openTaskForm(page);
   await page.locator('#task [name=title]').fill('Erfolgreich trotz Fehler');
   await page.locator('#task button').click();
-  await page.locator('#task .form-status').filter({ hasText: 'Gespeichert; Liste konnte nicht aktualisiert werden.' }).waitFor();
+  await page.locator('#message').filter({ hasText: 'Gespeichert; Liste konnte nicht aktualisiert werden.' }).waitFor();
   const confirmed = (await workspaceTasks(page)).filter(t => t.title === 'Erfolgreich trotz Fehler').length;
   assert.equal(confirmed, 1);
   await page.waitForFunction(() => !document.querySelector('#task button').disabled);
@@ -1594,19 +1648,23 @@ async function testLoginRecovery(browser) {
       return original(...args);
     };
   });
+  await openTaskForm(page);
   await page.locator('#task [name=title]').fill('Unklare Antwort');
   await page.locator('#task button').click();
   await page.waitForFunction(() => window.__ambiguousBuffered === true);
+  await page.locator('#close-create').click();
   await page.locator('#label [name=name]').fill('Überlappend');
   await page.locator('#label button').click();
   await page.locator('#label .form-status').filter({ hasText: 'Gespeichert.' }).waitFor();
   await page.waitForFunction(() => !document.querySelector('#label button').disabled);
   await page.evaluate(() => window.__releaseAmbiguous());
+  await openTaskForm(page);
   await page.locator('#task .form-status').filter({ hasText: 'Speicherstatus unklar. Bitte die Liste prüfen, bevor du erneut speicherst.' }).waitFor();
   assert.equal(await page.evaluate(() => window.__ambiguousPosts), 1);
   assert.equal(await page.locator('#task [name=title]').inputValue(), 'Unklare Antwort');
   const ambiguous = (await workspaceTasks(page)).filter(t => t.title === 'Unklare Antwort').length;
   assert.equal(ambiguous, 1);
+  await page.locator('#close-create').click();
   await page.locator('#reload-list').click();
   await page.getByText('Liste aktualisiert.', { exact: true }).waitFor();
   assert.match(await page.locator('#task .form-status').innerText(), /Speicherstatus unklar/);
@@ -1616,6 +1674,7 @@ async function testLoginRecovery(browser) {
   await page.reload();
   await openListForms(page);
   await page.locator('#list').getByText('Studium / GNSS: Ex2', { exact: false }).waitFor();
+  await openTaskForm(page);
   await page.locator('#task [name=project_id]').selectOption('');
   await page.locator('#task [name=title]').fill('Inbox A');
   await page.locator('#task button').click();
@@ -1669,10 +1728,12 @@ async function testLoginRecovery(browser) {
       return original(...args);
     };
   });
+  await openTaskForm(page);
   await page.locator('#task [name=title]').fill('A während Logout');
   await page.locator('#task button').click();
   await page.waitForFunction(() => window.__postABuffered === true);
   await page.locator('#task [name=note]').fill('privater Entwurf');
+  await page.locator('#close-create').click();
 
   // The server processes logout, but the response is lost in transit.
   await page.route('**/session', async route => {
@@ -1695,6 +1756,7 @@ async function testLoginRecovery(browser) {
   await login(page, 'second@example.test');
   assert.equal(await page.locator('#task [name=note]').inputValue(), '');
   assert.equal(await page.locator('#task [name=priority] option').count(), 4);
+  await openTaskForm(page);
   await page.locator('#task [name=title]').fill('Inbox B');
   await page.locator('#task button').click();
   await page.waitForFunction(() => window.__postBBuffered === true);

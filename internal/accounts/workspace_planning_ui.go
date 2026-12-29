@@ -65,10 +65,6 @@ function planningSummary(t,effort) {
   if(t.deadline) lines.push('Frist: '+t.deadline.value.replace('T',' ')+(t.deadline.zone?' ('+t.deadline.zone+')':''));
   return lines.join('\n');
 }
-function clearPlanningFields(form) {
-  for(const name of planningControls) form.elements[name].value='';
-  updateDeadlineFields(form);
-}
 function updateDeadlineFields(form) {
   const timed=!!form.elements.deadline_time.value;
   for(const name of ['deadline_zone','deadline_offset']) {

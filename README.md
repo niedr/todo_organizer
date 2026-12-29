@@ -76,7 +76,7 @@ Migration 7 ergänzt den Bestätigungszeitpunkt. Für die Vorschau ausschließli
 
 ### Projektboard und Seitenleiste
 
-Ein Projekt in der Seitenleiste öffnet das Board. Das Plus am Modul öffnet die Aufgabenerfassung. Ein vorhandener Entwurf bleibt erhalten. Der Aufgabentitel öffnet den Bearbeitungsdialog. Das Dreipunktmenü bietet den schnellen Abschnittswechsel für Hauptaufgaben. Der Kreis schließt eine Aufgabe ab oder öffnet sie wieder. Auf kleinen Bildschirmen öffnet die Menütaste die Navigation.
+Ein Projekt in der Seitenleiste öffnet das Board. „Aufgabe hinzufügen“ in der Seitenleiste und das mobile Plus öffnen den Erstellungsdialog. Das Plus am Modul wählt auch den Abschnitt vor. Titel eingeben und mit Enter speichern oder „Weitere Details“ öffnen. Escape und × behalten einen angefangenen Entwurf im aktuellen Tab. Beim erneuten Öffnen hat dessen Zuordnung Vorrang. Neuladen und Abmelden verwerfen den Entwurf. Der Aufgabentitel öffnet den Bearbeitungsdialog. Das Dreipunktmenü bietet den schnellen Abschnittswechsel für Hauptaufgaben. Der Kreis schließt eine Aufgabe ab oder öffnet sie wieder. Auf kleinen Bildschirmen öffnet die Menütaste die Navigation.
 
 Mit den Testvariablen aus dem Abschnitt zum Browser-Test prüft `node tests/workspace-browser.cjs --board` das Board bei fünf Fensterbreiten. Der vollständige Browserlauf enthält diesen Test ebenfalls. Schriften und Symbole werden beim Go-Build eingebettet (ADR-021).
 
